@@ -5,6 +5,7 @@ const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'
 
 function doGet(e) {
   const action = String((e && e.parameter && e.parameter.action) || 'availability');
+  if (action === 'calendarAvailability') return json_({ ok: true, slots: readCalendarSlots_() });
   if (action === 'availability') return json_({ ok: true, slots: readSlots_() });
   return json_({ ok: false, error: 'unsupported_action' });
 }

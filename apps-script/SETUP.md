@@ -10,4 +10,14 @@
 8. 発行された `/exec` URLを管理画面の「Apps ScriptのウェブアプリURL」へ入力する。
 9. スクリプトプロパティに設定した管理キーを入力して接続する。
 
+## Googleカレンダーを予約元にする場合
+
+1. `Calendar.gs` もApps Scriptへ追加する。
+2. `setupBookingCalendar` を1回実行する。Googleアカウント内に「hikari hitoiro 予約枠」が作成される。
+3. `createNextMonthTemplate` を実行すると、翌月の平日に10:00〜12:00と14:00〜16:00の予約可能枠が作成される。
+4. Simple Calendarで同じGoogleアカウントの「hikari hitoiro 予約枠」を表示する。
+5. 予定名を `○ 予約可能`、`△ 仮押さえ`、`× 予約済み`、`－ 受付なし` のいずれかへ変更して状態を管理する。
+
+公開サイト用の読み取り先は、ウェブアプリURLへ `?action=calendarAvailability` を付けたURLです。返されるのは日時と状態のみです。
+
 公開APIが返すのは日付・時間・状態だけです。管理キーや個人情報は返しません。
