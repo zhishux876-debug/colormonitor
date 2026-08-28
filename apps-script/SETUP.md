@@ -14,7 +14,7 @@
 
 1. `Calendar.gs` もApps Scriptへ追加する。
 2. `setupBookingCalendar` を1回実行する。Googleアカウント内に「hikari hitoiro 予約枠」が作成される。
-3. `createNextMonthTemplate` を実行すると、翌月の平日に10:00〜12:00と14:00〜16:00の予約可能枠が作成される。
+3. `createNextMonthTemplate` を実行すると、翌月の平日に9:00〜17:00の1時間刻みで予約開始枠が作成される。
 4. Simple Calendarで同じGoogleアカウントの「hikari hitoiro 予約枠」を表示する。
 5. 予定名を `○ 予約可能`、`△ 仮押さえ`、`× 予約済み`、`－ 受付なし` のいずれかへ変更して状態を管理する。
 

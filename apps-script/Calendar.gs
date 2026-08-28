@@ -27,8 +27,7 @@ function createNextMonthTemplate() {
   for (let day = 1; day <= last; day++) {
     const date = new Date(year, month, day);
     if (date.getDay() === 0 || date.getDay() === 6) continue;
-    createSlotIfMissing_(calendar, year, month, day, 10);
-    createSlotIfMissing_(calendar, year, month, day, 14);
+    for (let hour = 9; hour <= 17; hour++) createSlotIfMissing_(calendar, year, month, day, hour);
   }
 }
 
@@ -54,7 +53,7 @@ function getBookingCalendar_() {
 
 function createSlotIfMissing_(calendar, year, month, day, hour) {
   const start = new Date(year, month, day, hour, 0, 0);
-  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
   if (calendar.getEvents(start, end).length) return;
   calendar.createEvent(SLOT_TITLES.open, start, end, {
     description: '予定名を「○ 予約可能」「△ 仮押さえ」「× 予約済み」「－ 受付なし」のいずれかへ変更してください。'
