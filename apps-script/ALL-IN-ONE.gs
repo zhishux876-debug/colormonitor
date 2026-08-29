@@ -36,7 +36,7 @@ const SHEET_NAME = '予約枠';
  * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
  * **コードを直したらここを上げる。**
  */
-const BUILD = '2026-08-29e';
+const BUILD = '2026-08-29f';
 
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
@@ -1126,27 +1126,38 @@ function adminPage_() {
 '<p class="msg" id="gateMsg"></p></section>' +
 
 '<section id="app" hidden>' +
-'<div class="bar"><button id="prevM" class="ghost">←</button>' +
+'<div class="bar"><button id="prevM" class="ghost" aria-label="前の月">←</button>' +
 '<strong id="label"></strong>' +
-'<button id="nextM" class="ghost">→</button></div>' +
+'<button id="nextM" class="ghost" aria-label="次の月">→</button></div>' +
 '<p class="note" id="publishNote"></p>' +
 
-'<details id="adder"><summary>この月に枠を追加する</summary>' +
-'<p class="note">曜日と時刻を選ぶと、その月の該当日すべてに枠を作ります。' +
-'<strong>既にある日時は飛ばす</strong>ので、何度押しても重複しません。</p>' +
-'<div class="wd" id="wd"></div>' +
-'<label>時刻（カンマ区切り）<input id="times" value="10:00, 13:00" inputmode="numeric"></label>' +
-'<label>公開<select id="pub">' +
+'<div class="cal">' +
+'<div class="week"><span>日</span><span>月</span><span>火</span><span>水</span>' +
+'<span>木</span><span>金</span><span>土</span></div>' +
+'<div class="days" id="days" role="grid" aria-label="日付を選ぶ"></div>' +
+'<p class="legend"><span class="sw sw-has"></span>枠あり　' +
+'<span class="sw sw-bk"></span>予約あり　<span class="sw sw-sel"></span>選択中</p>' +
+'</div>' +
+
+'<div class="picked" id="picked"></div>' +
+
+'<div class="adder">' +
+'<p class="lbl">時間帯（複数えらべます）</p>' +
+'<div class="chips" id="chips"></div>' +
+'<div class="row2"><input id="customTime" type="time" step="900" aria-label="その他の時間">' +
+'<button id="addChip" class="ghost">この時間を足す</button></div>' +
+'<p class="lbl">公開</p>' +
+'<select id="pub">' +
 '<option value="自動">自動（公開日が来たら出す）</option>' +
 '<option value="即時">即時（すぐ出す）</option>' +
-'<option value="なし">なし（出さない）</option>' +
-'</select></label>' +
-'<button id="add" class="primary">この条件で追加する</button>' +
-'<div class="row2"><input id="oneDate" type="date"><input id="oneTime" type="time" value="10:00">' +
-'<button id="addOne" class="ghost">1件だけ追加</button></div>' +
-'</details>' +
+'<option value="なし">なし（サイトに出さない）</option>' +
+'</select>' +
+'<button id="add" class="primary" disabled>日付と時間を選んでください</button>' +
+'<p class="note">同じ日時が既にあれば飛ばします。<strong>何度押しても重複しません。</strong></p>' +
+'</div>' +
 
 '<p class="msg" id="msg"></p>' +
+'<h2 class="sub">この月の枠</h2>' +
 '<div id="list"></div>' +
 '</section></main>' +
 '<script>' + adminJs_(url) + '</script>';
@@ -1161,131 +1172,202 @@ function adminCss_() {
   return 'body{margin:0;padding:20px 16px 60px;background:#fbf8f4;color:#34302e;line-height:1.7;' +
     'font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif}' +
     'main{max-width:680px;margin:auto}h1{font-size:1.35rem;margin:0 0 18px}' +
+    'h2.sub{font-size:1rem;margin:26px 0 10px;padding-top:18px;border-top:1px solid #e6ded7}' +
     'input,select,button{font:inherit}' +
     'input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid #ded5ce;' +
     'border-radius:10px;background:#fff;color:#34302e;box-sizing:border-box}' +
-    'label{display:block;margin:14px 0 0;font-size:.85rem;color:#706965}' +
     'button{min-height:48px;padding:10px 18px;border:0;border-radius:999px;cursor:pointer}' +
-    'button.primary{background:#34302e;color:#fff;width:100%;margin-top:16px}' +
+    'button.primary{background:#34302e;color:#fff;width:100%;margin-top:18px}' +
     'button.ghost{background:#fff;border:1px solid #ded5ce;color:#34302e}' +
     'button:disabled{opacity:.4;cursor:not-allowed}' +
     '.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 6px}' +
-    '.bar button{min-width:56px}.bar strong{font-size:1.1rem}' +
-    '.note{font-size:.82rem;color:#706965;margin:4px 0 14px}' +
-    '.msg{min-height:1.6em;font-size:.9rem}' +
+    '.bar button{min-width:56px}.bar strong{font-size:1.15rem}' +
+    '.note{font-size:.82rem;color:#706965;margin:6px 0 0}' +
+    '.lbl{font-size:.85rem;color:#706965;margin:18px 0 6px;font-weight:700}' +
+    '.msg{min-height:1.6em;font-size:.9rem;margin:14px 0 0}' +
     '.msg.err{color:#a8323f}.msg.ok{color:#2f6b46}' +
-    'details{background:#fff;border:1px solid #ded5ce;border-radius:16px;padding:14px 16px;margin:10px 0 20px}' +
-    'summary{cursor:pointer;font-weight:700}' +
-    '.wd{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}' +
-    '.wd button{min-height:44px;padding:8px 14px;border:1px solid #ded5ce;background:#fff}' +
-    '.wd button[aria-pressed="true"]{background:#34302e;color:#fff;border-color:#34302e}' +
-    '.row2{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}' +
-    '.row2 input{flex:1 1 130px;width:auto}.row2 button{flex:0 0 auto}' +
-    '.slot{background:#fff;border:1px solid #ded5ce;border-radius:14px;padding:12px 14px;margin-bottom:10px}' +
+    /* カレンダー */
+    '.cal{background:#fff;border:1px solid #ded5ce;border-radius:16px;padding:14px 12px;margin:12px 0}' +
+    '.week,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}' +
+    '.week span{text-align:center;font-size:.72rem;color:#706965;padding-bottom:4px}' +
+    '.days button{min-height:52px;padding:2px;border:1px solid transparent;border-radius:10px;' +
+    'background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}' +
+    '.days button:disabled{cursor:not-allowed}' +
+    '.days .past .n{opacity:.28}' +
+    '.days .past .dot{opacity:.5}' +
+    '.days button .n{font-size:.95rem;line-height:1}' +
+    '.days button .dot{width:6px;height:6px;border-radius:50%;background:transparent}' +
+    '.days .has .dot{background:#a9b6a0}.days .bk .dot{background:#c67b83}' +
+    '.days button[aria-pressed="true"]{background:#34302e;color:#fff;border-color:#34302e}' +
+    '.days button[aria-pressed="true"] .dot{background:#fff}' +
+    '.legend{font-size:.74rem;color:#706965;margin:10px 0 0;text-align:center}' +
+    '.sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}' +
+    '.sw-has{background:#a9b6a0}.sw-bk{background:#c67b83}.sw-sel{background:#34302e}' +
+    /* 選択中 */
+    '.picked{min-height:1.6em;font-size:.88rem;display:flex;flex-wrap:wrap;gap:6px;align-items:center}' +
+    '.picked .tagd{background:#efe8e1;border-radius:999px;padding:3px 12px;font-size:.82rem}' +
+    '.picked button{min-height:36px;padding:4px 14px;font-size:.8rem;background:#fff;' +
+    'border:1px solid #ded5ce}' +
+    /* 追加フォーム */
+    '.adder{background:#fff;border:1px solid #ded5ce;border-radius:16px;padding:14px 16px;margin:14px 0 0}' +
+    '.chips{display:flex;flex-wrap:wrap;gap:6px}' +
+    '.chips button{min-height:44px;padding:8px 16px;border:1px solid #ded5ce;background:#fff}' +
+    '.chips button[aria-pressed="true"]{background:#34302e;color:#fff;border-color:#34302e}' +
+    '.row2{display:flex;gap:8px;margin-top:10px;align-items:center}' +
+    '.row2 input{flex:1 1 auto}.row2 button{flex:0 0 auto}' +
+    /* 一覧 */
+    '.daygroup{margin-bottom:14px}' +
+    '.daygroup .dh{font-weight:700;font-size:.92rem;margin-bottom:6px}' +
+    '.slot{background:#fff;border:1px solid #ded5ce;border-radius:14px;padding:10px 14px;margin-bottom:8px}' +
     '.slot .head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}' +
-    '.slot .when{font-size:1.05rem;font-weight:700}' +
+    '.slot .when{font-size:1.02rem;font-weight:700}' +
     '.tag{font-size:.75rem;padding:2px 10px;border-radius:999px;border:1px solid #ded5ce}' +
     '.t-open{background:#eef5ef;border-color:#bcd8c4}.t-hold{background:#fdf3e3;border-color:#e6cf9e}' +
     '.t-booked{background:#34302e;color:#fff;border-color:#34302e}.t-closed{background:#f1ecea;color:#706965}' +
     '.who{font-size:.85rem;color:#706965;margin-top:4px}' +
-    '.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}' +
-    '.acts button{min-height:44px;font-size:.85rem;padding:6px 14px}' +
-    '.hidden-note{font-size:.78rem;color:#a08c7d;margin-top:6px}';
+    '.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}' +
+    '.acts button{min-height:44px;font-size:.82rem;padding:6px 14px}' +
+    '.hidden-note{font-size:.78rem;color:#a08c7d;margin-top:4px}';
 }
 
 function adminJs_(url) {
   return "(()=>{const API=" + JSON.stringify(url) + ";" + [
-    "const $=i=>document.getElementById(i);let KEY='',month=new Date(),busy=false;",
-    "const wdNames=['日','月','火','水','木','金','土'];const picked={};",
+    "const $=i=>document.getElementById(i);let KEY='',view=new Date(),slots=[],busy=false;",
+    "const wd=['日','月','火','水','木','金','土'];",
+    "const days=new Set();const times=new Set(['10:00','13:00']);",
+    "const PRESET=['09:00','10:00','11:00','13:00','14:00','15:00','16:00'];",
     "function ym(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}",
+    "function iso(d){return ym(d)+'-'+String(d.getDate()).padStart(2,'0')}",
     "function say(el,t,cls){el.textContent=t;el.className='msg'+(cls?' '+cls:'')}",
     "async function call(action,extra){",
     "  const body=new URLSearchParams(Object.assign({action:action,key:KEY},extra||{}));",
     "  const r=await fetch(API,{method:'POST',body:body});const d=await r.json();",
     "  if(!d.ok)throw new Error(d.error||'unknown');return d}",
+    // --- 入口 ---
     "$('enter').addEventListener('click',async()=>{",
-    "  KEY=$('key').value.trim();if(!KEY)return;",
-    "  say($('gateMsg'),'確認中…');",
-    "  try{await call('adminList',{month:ym(month)});$('gate').hidden=true;$('app').hidden=false;draw()}",
+    "  KEY=$('key').value.trim();if(!KEY)return;say($('gateMsg'),'確認中…');",
+    "  try{await call('adminList',{month:ym(view)});$('gate').hidden=true;$('app').hidden=false;",
+    "    drawChips();await load()}",
     "  catch(e){KEY='';say($('gateMsg'),e.message==='unauthorized'?'管理キーが違います':('つながりません：'+e.message),'err')}});",
     "$('key').addEventListener('keydown',e=>{if(e.key==='Enter')$('enter').click()});",
-    "wdNames.forEach((n,i)=>{const b=document.createElement('button');b.type='button';b.textContent=n;",
-    "  b.setAttribute('aria-pressed','false');",
-    "  b.addEventListener('click',()=>{picked[i]=!picked[i];b.setAttribute('aria-pressed',picked[i]?'true':'false')});",
-    "  $('wd').append(b)});",
-    "$('prevM').addEventListener('click',()=>{month.setMonth(month.getMonth()-1);draw()});",
-    "$('nextM').addEventListener('click',()=>{month.setMonth(month.getMonth()+1);draw()});",
-    "async function draw(){",
-    "  if(busy)return;busy=true;$('label').textContent=month.getFullYear()+'年 '+(month.getMonth()+1)+'月';",
-    "  try{const d=await call('adminList',{month:ym(month)});",
-    "    $('publishNote').textContent='この月の枠は '+d.publishAt+' に自動で公開されます（公開＝自動の枠）。';",
-    "    render(d.slots);say($('msg'),'')}",
-    "  catch(e){say($('msg'),'読み込めません：'+e.message,'err')}finally{busy=false}}",
-    "function render(slots){",
+    // --- 時間帯のチップ ---
+    "function drawChips(){",
+    "  const box=$('chips');box.replaceChildren();",
+    "  const all=PRESET.slice();times.forEach(t=>{if(all.indexOf(t)===-1)all.push(t)});",
+    "  all.sort().forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=t;",
+    "    b.setAttribute('aria-pressed',times.has(t)?'true':'false');",
+    "    b.addEventListener('click',()=>{times.has(t)?times.delete(t):times.add(t);drawChips();refreshAdd()});",
+    "    box.append(b)})}",
+    "$('addChip').addEventListener('click',()=>{",
+    "  const v=$('customTime').value;if(!v)return;times.add(v.slice(0,5));drawChips();refreshAdd()});",
+    // --- カレンダー ---
+    "function byDate(){const m={};slots.forEach(s=>{(m[s.date]=m[s.date]||[]).push(s)});return m}",
+    "function drawCal(){",
+    "  $('label').textContent=view.getFullYear()+'年 '+(view.getMonth()+1)+'月';",
+    "  const map=byDate(),box=$('days');box.replaceChildren();",
+    "  const y=view.getFullYear(),m=view.getMonth();",
+    "  const n0=new Date(),today=new Date(n0.getFullYear(),n0.getMonth(),n0.getDate());",
+    "  for(let i=0;i<new Date(y,m,1).getDay();i++)box.append(document.createElement('span'));",
+    "  const last=new Date(y,m+1,0).getDate();",
+    "  for(let n=1;n<=last;n++){",
+    "    const d=new Date(y,m,n),key=iso(d),here=map[key]||[];",
+    "    const b=document.createElement('button');b.type='button';",
+    "    const booked=here.some(s=>s.state==='仮予約'||s.state==='確定');",
+    "    const past=d<today;",
+    "    b.className=(here.length?'has ':'')+(booked?'bk ':'')+(past?'past':'');",
+    "    b.disabled=past;",                                   // 過ぎた日に枠は作れない
+    "    b.setAttribute('aria-pressed',days.has(key)?'true':'false');",
+    "    b.setAttribute('aria-label',(m+1)+'月'+n+'日('+wd[d.getDay()]+')'+",
+    "      (here.length?'　枠'+here.length+'件':'　枠なし')+(booked?'　予約あり':''));",
+    "    const num=document.createElement('span');num.className='n';num.textContent=n;",
+    "    const dot=document.createElement('span');dot.className='dot';",
+    "    b.append(num,dot);",
+    "    b.addEventListener('click',()=>{days.has(key)?days.delete(key):days.add(key);drawCal();drawPicked();refreshAdd()});",
+    "    box.append(b)}}",
+    "function drawPicked(){",
+    "  const box=$('picked');box.replaceChildren();",
+    "  if(!days.size){const s=document.createElement('span');s.className='note';",
+    "    s.textContent='カレンダーで日付を選んでください（複数えらべます）。';box.append(s);return}",
+    "  const sorted=[...days].sort();",
+    "  sorted.forEach(k=>{const t=document.createElement('span');t.className='tagd';",
+    "    const d=new Date(k+'T00:00:00');t.textContent=(d.getMonth()+1)+'/'+d.getDate()+'('+wd[d.getDay()]+')';",
+    "    box.append(t)});",
+    "  const c=document.createElement('button');c.type='button';c.textContent='選択をやめる';",
+    "  c.addEventListener('click',()=>{days.clear();drawCal();drawPicked();refreshAdd()});box.append(c)}",
+    "function refreshAdd(){",
+    "  const n=days.size*times.size,b=$('add');b.disabled=!n||busy;",
+    "  b.textContent=n?('選んだ'+days.size+'日に'+times.size+'つの時間帯を追加（計'+n+'件）')",
+    "                 :'日付と時間を選んでください'}",
+    "$('prevM').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);load()});",
+    "$('nextM').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);load()});",
+    // --- 読み込み ---
+    "async function load(){",
+    "  if(busy)return;busy=true;refreshAdd();",
+    "  try{const d=await call('adminList',{month:ym(view)});slots=d.slots;",
+    "    $('publishNote').textContent='「自動」の枠は '+d.publishAt+' にサイトへ出ます。';",
+    "    drawCal();drawPicked();render()}",
+    "  catch(e){say($('msg'),'読み込めません：'+e.message,'err')}",
+    "  finally{busy=false;refreshAdd()}}",
+    // --- まとめて追加 ---
+    "$('add').addEventListener('click',async()=>{",
+    "  if(!days.size||!times.size)return;",
+    "  const want=[];[...days].sort().forEach(d=>[...times].sort().forEach(t=>want.push({date:d,time:t})));",
+    "  busy=true;refreshAdd();say($('msg'),'追加しています…');",
+    "  try{const d=await call('adminAdd',{slots:JSON.stringify(want),publish:$('pub').value});",
+    "    say($('msg'),d.added.length+'件を追加しました'+",
+    "      (d.skipped.length?'（'+d.skipped.length+'件は既にあるので飛ばしました）':''),'ok');",
+    "    days.clear();busy=false;await load()}",
+    "  catch(e){busy=false;refreshAdd();say($('msg'),'追加できませんでした：'+e.message,'err')}});",
+    // --- 一覧 ---
+    "function render(){",
     "  const box=$('list');box.replaceChildren();",
     "  if(!slots.length){const p=document.createElement('p');p.className='note';",
-    "    p.textContent='この月にはまだ枠がありません。上の「この月に枠を追加する」から作れます。';box.append(p);return}",
-    "  slots.forEach(s=>{",
-    "    const el=document.createElement('div');el.className='slot';",
-    "    const head=document.createElement('div');head.className='head';",
-    "    const when=document.createElement('span');when.className='when';",
-    "    const d=new Date(s.date+'T00:00:00');",
-    "    when.textContent=(d.getMonth()+1)+'/'+d.getDate()+'('+wdNames[d.getDay()]+') '+s.time;",
-    "    const tag=document.createElement('span');",
-    "    const cls={'空き':'t-open','仮予約':'t-hold','確定':'t-booked','受付なし':'t-closed','無効':'t-closed'};",
-    "    tag.className='tag '+(cls[s.state]||'');tag.textContent=s.expired?'仮予約（期限切れ）':s.state;",
-    "    head.append(when,tag);el.append(head);",
-    "    if(s.name||s.code){const w=document.createElement('div');w.className='who';",
-    "      w.textContent=[s.code?'受付番号 '+s.code:'',s.name?s.name+' 様':'',s.holdUntil?'期限 '+s.holdUntil:''].filter(Boolean).join('　');",
-    "      el.append(w)}",
-    "    if(s.state==='空き'&&!s.shown){const n=document.createElement('div');n.className='hidden-note';",
-    "      n.textContent='公開：'+s.publish+'（いまサイトには出ていません）';el.append(n)}",
-    "    const acts=document.createElement('div');acts.className='acts';",
-    "    const act=(text,fn)=>{const b=document.createElement('button');b.type='button';b.className='ghost';",
-    "      b.textContent=text;b.addEventListener('click',()=>fn(b));acts.append(b)};",
-    "    if(s.state==='空き'){",
-    "      act('受付を止める',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,state:'受付なし'}));",
-    "      if(s.publish!=='即時')act('すぐ公開',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,publish:'即時'}));",
-    "      if(s.publish!=='なし')act('出さない',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,publish:'なし'}));",
-    "      act('この枠を消す',b=>{if(confirm('この枠を消しますか？'))run(b,'adminDelete',{slotId:s.slotId,version:s.version})});",
-    "    }else if(s.state==='受付なし'){",
-    "      act('受付を再開',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,state:'空き'}));",
-    "      act('この枠を消す',b=>{if(confirm('この枠を消しますか？'))run(b,'adminDelete',{slotId:s.slotId,version:s.version})});",
-    "    }else{",
-    "      act('予約を取り消す',b=>{if(confirm((s.name||'この予約')+' を取り消して、枠を空きに戻しますか？'))",
-    "        run(b,'adminCancel',{slotId:s.slotId,version:s.version})});}",
-    "    el.append(acts);box.append(el)})}",
+    "    p.textContent='この月にはまだ枠がありません。';box.append(p);return}",
+    "  const map=byDate();",
+    "  Object.keys(map).sort().forEach(date=>{",
+    "    const g=document.createElement('div');g.className='daygroup';",
+    "    const h=document.createElement('div');h.className='dh';",
+    "    const d=new Date(date+'T00:00:00');",
+    "    h.textContent=(d.getMonth()+1)+'月'+d.getDate()+'日('+wd[d.getDay()]+')';g.append(h);",
+    "    map[date].forEach(s=>g.append(slotCard(s)));box.append(g)})}",
+    "function slotCard(s){",
+    "  const el=document.createElement('div');el.className='slot';",
+    "  const head=document.createElement('div');head.className='head';",
+    "  const when=document.createElement('span');when.className='when';when.textContent=s.time;",
+    "  const tag=document.createElement('span');",
+    "  const cls={'空き':'t-open','仮予約':'t-hold','確定':'t-booked','受付なし':'t-closed','無効':'t-closed'};",
+    "  tag.className='tag '+(cls[s.state]||'');tag.textContent=s.expired?'仮予約（期限切れ）':s.state;",
+    "  head.append(when,tag);el.append(head);",
+    "  if(s.name||s.code){const w=document.createElement('div');w.className='who';",
+    "    w.textContent=[s.code?'受付番号 '+s.code:'',s.name?s.name+' 様':'',s.holdUntil?'期限 '+s.holdUntil:''].filter(Boolean).join('　');",
+    "    el.append(w)}",
+    "  if(s.state==='空き'&&!s.shown){const n=document.createElement('div');n.className='hidden-note';",
+    "    n.textContent='公開：'+s.publish+'（いまサイトには出ていません）';el.append(n)}",
+    "  const acts=document.createElement('div');acts.className='acts';",
+    "  const act=(text,fn)=>{const b=document.createElement('button');b.type='button';b.className='ghost';",
+    "    b.textContent=text;b.addEventListener('click',()=>fn(b));acts.append(b)};",
+    "  if(s.state==='空き'){",
+    "    act('受付を止める',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,state:'受付なし'}));",
+    "    if(s.publish!=='即時')act('すぐ公開',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,publish:'即時'}));",
+    "    if(s.publish!=='なし')act('出さない',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,publish:'なし'}));",
+    "    act('消す',b=>{if(confirm('この枠を消しますか？'))run(b,'adminDelete',{slotId:s.slotId,version:s.version})});",
+    "  }else if(s.state==='受付なし'){",
+    "    act('受付を再開',b=>run(b,'adminSet',{slotId:s.slotId,version:s.version,state:'空き'}));",
+    "    act('消す',b=>{if(confirm('この枠を消しますか？'))run(b,'adminDelete',{slotId:s.slotId,version:s.version})});",
+    "  }else{",
+    "    act('予約を取り消す',b=>{if(confirm((s.name||'この予約')+' を取り消して、枠を空きに戻しますか？'))",
+    "      run(b,'adminCancel',{slotId:s.slotId,version:s.version})});}",
+    "  el.append(acts);return el}",
     "async function run(btn,action,extra){",
     "  btn.disabled=true;say($('msg'),'処理中…');",
-    "  try{await call(action,extra);say($('msg'),'変更しました','ok');await draw()}",
+    "  try{await call(action,extra);say($('msg'),'変更しました','ok');await load()}",
     "  catch(e){btn.disabled=false;",
-    "    const m={stale:'ほかで変更されています。読み直します',has_booking:'予約が入っているので変えられません（先に取り消してください）',",
+    "    const m={stale:'ほかで変更されています。読み直します',",
+    "      has_booking:'予約が入っているので変えられません（先に取り消してください）',",
     "      has_history:'予約の履歴があるので消せません。「受付を止める」を使ってください',",
     "      no_booking:'この枠に予約はありません',busy:'混み合っています。少し待ってください'};",
     "    say($('msg'),m[e.message]||('できませんでした：'+e.message),'err');",
-    "    if(e.message==='stale')draw()}}",
-    "function times(){return $('times').value.split(',').map(s=>s.trim()).filter(Boolean)",
-    "  .map(t=>{const m=t.match(/^(\\d{1,2}):(\\d{2})$/);return m?('0'+m[1]).slice(-2)+':'+m[2]:null}).filter(Boolean)}",
-    "$('add').addEventListener('click',async b=>{",
-    "  const wds=Object.keys(picked).filter(k=>picked[k]).map(Number);",
-    "  const ts=times();",
-    "  if(!wds.length)return say($('msg'),'曜日を選んでください','err');",
-    "  if(!ts.length)return say($('msg'),'時刻の書き方を確かめてください（例 10:00, 13:00）','err');",
-    "  const y=month.getFullYear(),m=month.getMonth(),last=new Date(y,m+1,0).getDate(),want=[];",
-    "  for(let n=1;n<=last;n++){const d=new Date(y,m,n);if(wds.indexOf(d.getDay())===-1)continue;",
-    "    const iso=y+'-'+String(m+1).padStart(2,'0')+'-'+String(n).padStart(2,'0');",
-    "    ts.forEach(t=>want.push({date:iso,time:t}))}",
-    "  await addSlots(want)});",
-    "$('addOne').addEventListener('click',async()=>{",
-    "  const d=$('oneDate').value,t=$('oneTime').value;",
-    "  if(!d||!t)return say($('msg'),'日付と時刻を入れてください','err');",
-    "  await addSlots([{date:d,time:t.slice(0,5)}])});",
-    "async function addSlots(want){",
-    "  say($('msg'),'追加しています…');",
-    "  try{const d=await call('adminAdd',{slots:JSON.stringify(want),publish:$('pub').value});",
-    "    say($('msg'),d.added.length+'件を追加しました'+(d.skipped.length?'（'+d.skipped.length+'件は既にあるため飛ばしました）':''),'ok');",
-    "    await draw()}",
-    "  catch(e){say($('msg'),'追加できませんでした：'+e.message,'err')}}",
+    "    if(e.message==='stale')load()}}",
     "})();"
   ].join("");
 }
