@@ -1,5 +1,12 @@
 name: Deploy site to GitHub Pages
 
+# **公開するのは予約ページ1枚だけ。**
+#
+# 以前は `path: .` でリポジトリ全体を上げていたため、
+# 管理画面・設計メモ・Apps Script のソース・導入手順（施主のメールアドレスと
+# スプレッドシートのURLを含む）まで、そのまま公開されていた。
+# 公開するものは、ここに明示的に列挙したものだけにする。
+
 on:
   push:
     branches: [main]
@@ -23,14 +30,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Collect public files
+        run: |
+          mkdir -p _site
+          cp index.html _site/
+          cp .nojekyll _site/ 2>/dev/null || true
+          echo "--- 公開するもの ---"
+          find _site -type f | sort
+
+      - name: Fail if anything unexpected is staged
+        # 列挙したもの以外が紛れ込んだら止める。
+        # 「いつのまにか管理画面が公開されていた」を二度と起こさないため。
+        run: |
+          unexpected=$(find _site -type f ! -name 'index.html' ! -name '.nojekyll')
+          if [ -n "$unexpected" ]; then
+            echo "公開対象に想定外のファイルがある:"; echo "$unexpected"; exit 1
+          fi
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
           enablement: true
+
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
+
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
