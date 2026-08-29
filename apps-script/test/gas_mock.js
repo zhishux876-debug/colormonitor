@@ -3,22 +3,30 @@
 
 function pad(n, w) { return String(n).padStart(w || 2, '0'); }
 
+// 書式の一覧表にすると、**新しい書式を使うたびにテストが落ちる**（本物は落ちない）。
+// モック側の不足を製品の欠陥と取り違えるので、トークンを順に置く実装にする。
+const TOKENS = [
+  ['yyyy', d => String(d.getFullYear())],
+  ['MM', d => pad(d.getMonth() + 1)],
+  ['dd', d => pad(d.getDate())],
+  ['HH', d => pad(d.getHours())],
+  ['mm', d => pad(d.getMinutes())],
+  ['ss', d => pad(d.getSeconds())],
+  ['M', d => String(d.getMonth() + 1)],
+  ['d', d => String(d.getDate())],
+];
+
 const Utilities = {
   formatDate(date, tz, fmt) {
     const d = new Date(date);
-    const map = {
-      'yyyy-MM-dd HH:mm': () => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
-      'yyyy-MM-dd': () => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-      'yyyy-MM': () => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`,
-      'M月d日 HH:mm': () => `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`,
-      'M月d日': () => `${d.getMonth() + 1}月${d.getDate()}日`,
-      'HH:mm': () => `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-      'yyyy': () => String(d.getFullYear()),
-      'M': () => String(d.getMonth() + 1),
-      'd': () => String(d.getDate()),
-    };
-    if (!map[fmt]) throw new Error('mock: unknown format ' + fmt);
-    return map[fmt]();
+    let out = '', i = 0;
+    outer: while (i < fmt.length) {
+      for (const [token, fn] of TOKENS) {
+        if (fmt.startsWith(token, i)) { out += fn(d); i += token.length; continue outer; }
+      }
+      out += fmt[i]; i++;
+    }
+    return out;
   }
 };
 
@@ -37,6 +45,8 @@ class MockSheet {
   setFrozenRows() {}
   autoResizeColumns() {}
   appendRow(values) { this.cells.push(values.slice()); }
+  deleteRow(r) { this.cells.splice(r - 1, 1); }
+  getMaxRows() { return Math.max(this.cells.length, 1); }
   getRange(r, c, nr, nc) {
     nr = nr === undefined ? 1 : nr; nc = nc === undefined ? 1 : nc;
     this._ensure(r + nr - 1, c + nc - 1);
@@ -121,6 +131,7 @@ const HtmlService = {
   XFrameOptionsMode: { DENY: 'DENY' },
   createHtmlOutput(html) {
     const o = { _html: html, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; },
+                setTitle() { return o; }, setSandboxMode() { return o; },
                 getContent() { return html; } };
     return o;
   },

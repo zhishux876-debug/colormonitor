@@ -34,6 +34,8 @@ function book_() {
 function doGet(e) {
   const handled = (typeof handleBookingGet_ === 'function') ? handleBookingGet_(e) : null;
   if (handled) return handled;
+  const admin = (typeof handleAdminGet_ === 'function') ? handleAdminGet_(e) : null;
+  if (admin) return admin;
   const action = String((e && e.parameter && e.parameter.action) || 'availability');
   // calendarAvailability は凍結中（BOOKING_SPEC.md §1）。Calendar.gs を追加しない限り呼べない
   if (action === 'calendarAvailability' && typeof readCalendarSlots_ === 'function') {
@@ -89,6 +91,7 @@ function selfTest_() {
     modules: {
       Booking: has('createHold_'),
       Reminder: has('remindMonthlySlots'),
+      Admin: has('adminPage_'),
       Calendar: has('readCalendarSlots_'),          // **true なら消し忘れ**
       timeOfFix: has('timeOf_')                     // 時刻セルの型ゆれ対応が入っているか
     },
@@ -112,6 +115,8 @@ function doPost(e) {
   try {
     const handled = (typeof handleBookingPost_ === 'function') ? handleBookingPost_(e) : null;
     if (handled) return handled;                 // hold / decide は管理キー不要（トークンで守る）
+    const admin = (typeof handleAdminPost_ === 'function') ? handleAdminPost_(e) : null;
+    if (admin) return admin;                     // admin* は中で管理キーを検証する
 
     const p = e.parameter || {};
     if (!verifyKey_(p.key)) return json_({ ok: false, error: 'unauthorized' });

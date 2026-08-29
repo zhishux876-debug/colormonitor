@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-SOURCES = ["Code.gs", "Booking.gs", "Reminder.gs"]
+SOURCES = ["Code.gs", "Booking.gs", "Admin.gs", "Reminder.gs"]
 OUT = HERE / "ALL-IN-ONE.gs"
 
 HEAD = """/* ============================================================================
