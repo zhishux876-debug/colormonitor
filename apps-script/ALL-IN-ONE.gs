@@ -273,6 +273,27 @@ function prop_(key, fallback) {
   return v === null || v === '' ? fallback : v;
 }
 
+/**
+ * このウェブアプリ自身の URL。**承認リンクの土台。**
+ *
+ * `WEBAPP_URL` が入っていればそれを使い、無ければ自分で調べる。
+ * 手で貼る手間と、貼り間違い・古いURLを貼ったままにする事故を減らすため。
+ *
+ * **ただしプロパティを優先する。** エディタから実行したときの
+ * `getUrl()` は `/dev`（本人しか開けないURL）を返すことがあり、
+ * それがメールに載ると施主以外は開けない。確実にしたいならプロパティを入れる。
+ */
+function webappUrl_() {
+  const set = prop_('WEBAPP_URL', '');
+  if (set) return set;
+  try {
+    const url = ScriptApp.getService().getUrl();
+    return url || '';
+  } catch (e) {
+    return '';
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * ルーティング。Code.gs の doGet / doPost からここへ渡す
  * ------------------------------------------------------------------ */
@@ -431,7 +452,7 @@ function createHold_(p) {
 function notifyOwner_(slot, code, name, until, token, note) {
   const to = [prop_('REMIND_EMAIL', ''), prop_('REMIND_EMAIL_2', '')].filter(Boolean).join(',');
   if (!to) throw new Error('REMIND_EMAIL がスクリプトプロパティに無い');
-  const base = prop_('WEBAPP_URL', '');
+  const base = webappUrl_();
   const link = base ? base + '?action=review&token=' + encodeURIComponent(token) : '(WEBAPP_URL 未設定)';
   const when = fmtHuman_(slot);
 
@@ -482,7 +503,7 @@ function reviewPage_(token) {
   if (state.kind !== 'ready') return page_(state.title, state.body, '');
 
   const slot = found.slot;
-  const url = prop_('WEBAPP_URL', '');
+  const url = webappUrl_();
   const form =
     '<form method="post" action="' + esc_(url) + '">' +
     '<input type="hidden" name="action" value="decide">' +
@@ -696,7 +717,7 @@ function nudgeExpiringHolds_() {
   if (!to) return;
   const props = PropertiesService.getScriptProperties();
   const soon = new Date(Date.now() + 2 * 3600 * 1000);
-  const base = prop_('WEBAPP_URL', '');
+  const base = webappUrl_();
   readSlots_B().forEach(s => {
     if (s['状態'] !== ST.hold || !s['保持期限']) return;
     const until = new Date(s['保持期限']);

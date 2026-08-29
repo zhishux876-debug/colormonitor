@@ -20,6 +20,7 @@ function check(label, cond, extra) {
 // ---- 準備 -----------------------------------------------------------------
 mock._props.REMIND_EMAIL = 'owner@example.com';
 mock._props.WEBAPP_URL = 'https://script.google.com/macros/s/XXX/exec';
+// ※ WEBAPP_URL 未設定でもリンクが作れることは下で別に確かめる
 mock._props.HOLD_HOURS = '24';
 mock._props.PUBLISH_DAY = '28';
 mock._props.PUBLISH_HOUR = '9';
@@ -144,6 +145,23 @@ const rDt = call(`createHold_({slotId:'slot_dt', name:'型ゆれ', idempotencyKe
 check('時刻が Date でも仮予約が作れる', rDt.ok === true && rDt.time === '15:30', JSON.stringify(rDt));
 const lastMail = mock._mails[mock._mails.length - 1] || {};
 check('メールの件名が壊れない', String(lastMail.subject).includes('15:30'), lastMail.subject);
+
+console.log('\n=== WEBAPP_URL が未設定でも承認リンクが作れる ===');
+// 施主が手で入れ忘れると、以前はメールのリンクが「(WEBAPP_URL 未設定)」になり
+// **承認そのものができなかった。** プロパティが無ければ自分で調べる。
+const saved = mock._props.WEBAPP_URL;
+delete mock._props.WEBAPP_URL;
+check('プロパティが無ければ getService().getUrl() を使う',
+      call('webappUrl_()') === 'https://script.google.com/macros/s/MOCK/exec', call('webappUrl_()'));
+addSlot('slot_url', D, '11:00', '空き', '即時');
+const rUrl = call(`createHold_({slotId:'slot_url', name:'URLなし', idempotencyKey:'kurl'})`);
+const urlMail = mock._mails[mock._mails.length - 1] || {};
+check('未設定でもメールに本物のリンクが入る',
+      rUrl.ok === true && String(urlMail.body).includes('/exec?action=review&token='),
+      String(urlMail.body).split('\n').find(l => l.includes('review')) || '(リンクなし)');
+mock._props.WEBAPP_URL = saved;
+check('プロパティがあればそちらが優先される',
+      call('webappUrl_()') === saved, call('webappUrl_()'));
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

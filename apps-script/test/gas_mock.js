@@ -127,6 +127,7 @@ const HtmlService = {
 };
 
 const ScriptApp = {
+  getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/MOCK/exec' }),
   getProjectTriggers: () => [],
   newTrigger: () => ({ timeBased: () => ({ atHour: () => ({ everyDays: () => ({ inTimezone: () => ({ create() {} }), create() {} }) }), everyMinutes: () => ({ create() {} }) }) }),
   deleteTrigger() {},
