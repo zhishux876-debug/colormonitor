@@ -128,11 +128,22 @@ const ContentService = {
 };
 
 const HtmlService = {
-  XFrameOptionsMode: { DENY: 'DENY' },
+  // **本物に存在する値だけを並べる。** DENY を足していたせいで
+  // HtmlService.XFrameOptionsMode.DENY（= undefined）を渡す欠陥を見逃した。
+  // モックが本物より寛容だと、テストは通るのに本番で落ちる。
+  XFrameOptionsMode: { DEFAULT: 'DEFAULT', ALLOWALL: 'ALLOWALL' },
   createHtmlOutput(html) {
-    const o = { _html: html, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; },
-                setTitle() { return o; }, setSandboxMode() { return o; },
-                getContent() { return html; } };
+    const o = {
+      _html: html,
+      addMetaTag() { return o; },
+      setTitle() { return o; },
+      setSandboxMode() { return o; },
+      setXFrameOptionsMode(mode) {
+        if (mode === null || mode === undefined) throw new Error('引数は null にできません: mode');
+        return o;
+      },
+      getContent() { return html; },
+    };
     return o;
   },
 };

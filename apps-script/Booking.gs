@@ -660,5 +660,5 @@ function page_(title, body, form) {
     `<title>${esc_(title)}</title><style>${css}</style>` +
     `<main><h1>${esc_(title)}</h1>${body}${form}</main>`
   ).addMetaTag('viewport', 'width=device-width, initial-scale=1')
-   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DENY);
+   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);   // DENY は存在しない値
 }

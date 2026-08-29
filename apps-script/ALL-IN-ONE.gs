@@ -36,7 +36,7 @@ const SHEET_NAME = '予約枠';
  * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
  * **コードを直したらここを上げる。**
  */
-const BUILD = '2026-08-29d';
+const BUILD = '2026-08-29e';
 
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
@@ -894,7 +894,7 @@ function page_(title, body, form) {
     `<title>${esc_(title)}</title><style>${css}</style>` +
     `<main><h1>${esc_(title)}</h1>${body}${form}</main>`
   ).addMetaTag('viewport', 'width=device-width, initial-scale=1')
-   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DENY);
+   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);   // DENY は存在しない値
 }
 
 
@@ -1154,7 +1154,7 @@ function adminPage_() {
   return HtmlService.createHtmlOutput(html)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setTitle('予約枠の管理')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DENY);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);   // DENY は存在しない値
 }
 
 function adminCss_() {
