@@ -8,6 +8,16 @@
  */
 const SPREADSHEET_ID = '1Vo5iNkR4cWRV0NOeWKl7aKHwpkzNkeUdlIV9gEv3EK0';
 const SHEET_NAME = '予約枠';
+
+/**
+ * 貼ったコードの版。**`?action=selftest` に出る。**
+ *
+ * 「貼ったのに変わらない」が何度も起きた（貼り忘れ・再デプロイ忘れ・
+ * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
+ * **コードを直したらここを上げる。**
+ */
+const BUILD = '2026-08-29d';
+
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
 
@@ -87,6 +97,7 @@ function selfTest_() {
   const expected = (typeof SLOT_HEADERS !== 'undefined') ? SLOT_HEADERS : [];
   return {
     ok: true,
+    build: (typeof BUILD !== 'undefined') ? BUILD : '(古い版。BUILD が無い)',
     now: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') + ' JST',
     modules: {
       Booking: has('createHold_'),
