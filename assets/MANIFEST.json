@@ -1,0 +1,106 @@
+[
+  {
+    "slug": "cosmetics",
+    "source": "cosmetics.jpg",
+    "original": {
+      "width": 1045,
+      "height": 1567,
+      "bytes": 158045
+    },
+    "aspect": 0.667,
+    "orientation": "縦長",
+    "brightness": 0.587,
+    "brightness_label": "中間",
+    "dominant_colors": [
+      {
+        "hex": "#a9aaab",
+        "share": 0.314
+      },
+      {
+        "hex": "#99918f",
+        "share": 0.245
+      },
+      {
+        "hex": "#b2b5b6",
+        "share": 0.231
+      },
+      {
+        "hex": "#775b5a",
+        "share": 0.21
+      }
+    ],
+    "fallback": "cosmetics.jpg",
+    "variants": [
+      {
+        "width": 267,
+        "height": 400,
+        "file": "cosmetics-400.webp",
+        "bytes": 8220
+      },
+      {
+        "width": 534,
+        "height": 800,
+        "file": "cosmetics-800.webp",
+        "bytes": 19954
+      }
+    ],
+    "alt": "ピンクやベージュのアイシャドウ、チーク、リップが白い机に並んでいる",
+    "description": "手持ちコスメの俯瞰。ピンク〜ベージュ〜コーラルの色が主役で、**この案件の商材（色）がそのまま写っている数少ない一枚**。上部に袖と手が少し入る。縦長（0.667）。",
+    "suggested_use": "予約セクションの説明の下。「何が手に入るのか」を、申し込みの直前に見せる。色が主役なので、上に文字を重ねない。"
+  },
+  {
+    "slug": "session",
+    "source": "session.jpg",
+    "original": {
+      "width": 959,
+      "height": 1705,
+      "bytes": 187799
+    },
+    "aspect": 0.562,
+    "orientation": "縦長",
+    "brightness": 0.485,
+    "brightness_label": "中間",
+    "dominant_colors": [
+      {
+        "hex": "#757373",
+        "share": 0.324
+      },
+      {
+        "hex": "#818385",
+        "share": 0.267
+      },
+      {
+        "hex": "#adb5bb",
+        "share": 0.228
+      },
+      {
+        "hex": "#503f3c",
+        "share": 0.181
+      }
+    ],
+    "fallback": "session.jpg",
+    "variants": [
+      {
+        "width": 225,
+        "height": 400,
+        "file": "session-400.webp",
+        "bytes": 9426
+      },
+      {
+        "width": 450,
+        "height": 800,
+        "file": "session-800.webp",
+        "bytes": 23220
+      },
+      {
+        "width": 900,
+        "height": 1600,
+        "file": "session-1600.webp",
+        "bytes": 52110
+      }
+    ],
+    "alt": "白いテーブルに並べたコスメと鏡。手鏡をのぞきながら、ブラシを持ってメイクを試しているところ",
+    "description": "診断の現場。窓からの自然光、白いテーブル、パレットとリップが一面に並ぶ。人物は手だけで顔は写っていない。**画像の上3分の1はほぼ壁の余白**なので、上部に文字を重ねる余地がある。縦長（0.562）。",
+    "suggested_use": "「診断当日の流れ」の隣。縦長なので、9ステップの縦リストと並べると比率が合う。**横長のヒーローに敷かない**（左右が切れて、卓上のコスメが画面外へ出る）。"
+  }
+]
