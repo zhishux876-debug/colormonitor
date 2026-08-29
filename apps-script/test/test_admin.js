@@ -8,7 +8,8 @@ const DIR = path.join(__dirname, '..');
 const ctx = vm.createContext(Object.assign(
   { console, Date, Math, JSON, String, Number, Object, Array, isNaN }, mock));
 
-for (const f of ['Code.gs', 'Booking.gs', 'Admin.gs']) {
+// Reminder.gs も読む。**adminTestMail は countBookableSlots_ に依存する**
+for (const f of ['Code.gs', 'Booking.gs', 'Admin.gs', 'Reminder.gs']) {
   vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f });
 }
 
@@ -109,8 +110,23 @@ check('履歴の無い枠は消せる', r.ok === true, JSON.stringify(r));
 list = post({ action: 'adminList', key: K, month: MONTH });
 check('一覧から消える', !list.slots.some(s => s.slotId === fresh.slotId), list.slots.length);
 
+console.log('\n=== リマインドのテスト送信 ===');
+// **本番のリマインドは「翌月が空のときだけ」25日と28日にしか動かない。**
+// 正しく設定できていても何も起きないのが正常なので、手で1通出せることを確かめる
+mock._mails.length = 0;
+r = post({ action: 'adminTestMail', key: K });
+check('テストメールを送れる', r.ok === true && mock._mails.length === 1, JSON.stringify(r));
+check('**宛先をそのまま返さない**', r.ok && /^o\*\*\*@/.test(String(r.to)), r.to);
+check('翌月の件数と判定を返す',
+      r.ok && typeof r.bookable === 'number' && typeof r.wouldSend === 'boolean', JSON.stringify(r));
+check('テストだと本文に書く',
+      String(mock._mails[0].body).indexOf('本番のお知らせではありません') !== -1,
+      String(mock._mails[0].body).slice(0, 60));
+check('鍵なしでは送れない', post({ action: 'adminTestMail' }).error === 'unauthorized');
+
 console.log('\n=== 画面 ===');
 const page = call('adminPage_().getContent()');
+check('テスト送信のボタンがある', page.includes('id="testMail"'));
 check('管理キーの入力欄がある', page.includes('id="key"'));
 check('**鍵を入れる前は枠を1件も出さない**', !page.includes(a.slotId), 'slotId が漏れている');
 check('noindex が付く', page.includes('noindex'));

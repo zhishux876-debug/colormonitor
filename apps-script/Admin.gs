@@ -31,6 +31,12 @@ function handleAdminPost_(e) {
   if (action.indexOf('admin') !== 0 || action === 'admin') return null;
   if (!verifyKey_(p.key)) return jsonOut_({ ok: false, error: 'unauthorized' });
 
+  // メールを送るだけ。シートを変えないのでロックは要らない
+  if (action === 'adminTestMail') {
+    try { return jsonOut_(adminTestMail_()); }
+    catch (err) { return jsonOut_({ ok: false, error: String(err.message || err) }); }
+  }
+
   // **読むだけの adminList はロックを取らない。**
   // ロックの取得はそれ自体が待ちを生む。画面を開くたびに待たされていた
   if (action === 'adminList') {
@@ -216,6 +222,52 @@ function hasHistory_(slotId) {
     .some(r => String(r[0]) === slotId);
 }
 
+/**
+ * 月末リマインドを、いますぐ1通送って確かめる。
+ *
+ * **本番の `remindMonthlySlots` は25日と28日にしか動かない。**
+ * しかも「翌月の枠が空のときだけ」送るので、正しく設定できていても
+ * 何も起きないのが正常。それだと届くかどうか永久に分からないので、
+ * ここから手で1通出せるようにする。
+ *
+ * 判定結果（翌月に何件あるか／本番なら送るか）も一緒に返す。
+ */
+function adminTestMail_() {
+  if (typeof countBookableSlots_ !== 'function') {
+    return { ok: false, error: 'reminder_not_installed' };
+  }
+  const to = [prop_('REMIND_EMAIL', ''), prop_('REMIND_EMAIL_2', '')].filter(Boolean).join(',');
+  if (!to) return { ok: false, error: 'no_email' };
+  if (MailApp.getRemainingDailyQuota() < 1) return { ok: false, error: 'mail_quota_exhausted' };
+
+  const monthKey = nextMonthKey_(new Date());
+  const n = countBookableSlots_(monthKey);
+  const label = monthKey.replace('-', '年') + '月';
+
+  MailApp.sendEmail({
+    to: to,
+    subject: '【テスト】hikari hitoiro 月末リマインド',
+    body: [
+      'これは管理画面から送ったテストです。**本番のお知らせではありません。**',
+      '',
+      `${label}に、予約できる枠は現在 ${n} 件あります。`,
+      n > 0
+        ? '→ 枠が入っているので、本番のリマインドは送られません（これが正常です）。'
+        : '→ 枠が0件なので、25日と28日に本番のリマインドが届きます。',
+      '',
+      'このメールが届いたということは、宛先の設定は正しくできています。',
+      '',
+      '---',
+      '本番のお知らせは、翌月の枠が1件も無いときだけ、25日と28日の朝に届きます。',
+      'トリガーが止まると何も届かなくなるので、月末には管理画面を一度開いて確かめてください。'
+    ].join(String.fromCharCode(10))
+  });
+
+  // **宛先をそのまま返さない。** 管理キーで守られてはいるが、必要のない情報は出さない
+  return { ok: true, to: to.replace(/^(.)[^@]*(@.*)$/, '$1***$2'),
+           month: monthKey, bookable: n, wouldSend: n === 0 };
+}
+
 function isDate_(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
 function isTime_(s) { return /^\d{2}:\d{2}$/.test(s); }
 
@@ -271,6 +323,7 @@ function adminPage_() {
 '</div>' +
 
 '<p class="msg" id="msg"></p>' +
+'<p class="note"><button id="testMail" class="ghost">リマインドのテストメールを送る</button></p>' +
 '<h2 class="sub">この月の枠</h2>' +
 '<div id="list"></div>' +
 '</section></main>' +
@@ -475,6 +528,16 @@ function adminJs_(url) {
     "    act('予約を取り消す',b=>{if(confirm((s.name||'この予約')+' を取り消して、枠を空きに戻しますか？'))",
     "      run(b,'adminCancel',{slotId:s.slotId,version:s.version})});}",
     "  el.append(acts);return el}",
+    "$('testMail').addEventListener('click',async b=>{",
+    "  const btn=$('testMail');btn.disabled=true;say($('msg'),'送信しています…');",
+    "  try{const d=await call('adminTestMail',{});",
+    "    say($('msg'),d.to+' に送りました。'+d.month.replace('-','年')+'月の枠は'+d.bookable+'件（'+",
+    "      (d.wouldSend?'0件なので本番のお知らせが届きます':'入っているので本番は送られません')+'）','ok')}",
+    "  catch(e){const m={no_email:'送り先（REMIND_EMAIL）が設定されていません',",
+    "    reminder_not_installed:'Reminder.gs が入っていません',",
+    "    mail_quota_exhausted:'今日の送信上限に達しています'};",
+    "    say($('msg'),m[e.message]||('送れませんでした：'+e.message),'err')}",
+    "  finally{btn.disabled=false}});",
     "async function run(btn,action,extra){",
     "  btn.disabled=true;say($('msg'),'処理中…');",
     "  try{const d=await call(action,Object.assign({month:ym(view)},extra));",

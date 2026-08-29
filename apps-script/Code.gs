@@ -16,7 +16,7 @@ const SHEET_NAME = '予約枠';
  * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
  * **コードを直したらここを上げる。**
  */
-const BUILD = '2026-08-29g';
+const BUILD = '2026-08-29h';
 
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
@@ -118,6 +118,22 @@ function selfTest_() {
     sheet: sheetInfo,
     headersOk: expected.length > 0 && sheetInfo.headers.join('|') === expected.join('|'),
     triggers: triggers,
+    // **リマインドは「翌月が空のときだけ」送るので、正しくても何も起きないのが正常。**
+    // 動いているのか止まっているのか外から分からないので、判定結果そのものを出す
+    reminder: (function () {
+      try {
+        if (typeof countBookableSlots_ !== 'function') return { installed: false };
+        const key = nextMonthKey_(new Date());
+        const n = countBookableSlots_(key);
+        return {
+          installed: true,
+          nextMonth: key,
+          bookable: n,
+          wouldSend: n === 0,
+          sendDays: (typeof REMIND_DAYS !== 'undefined') ? REMIND_DAYS : null
+        };
+      } catch (e) { return { installed: true, error: String(e.message || e) }; }
+    })(),
     mailQuotaLeft: (function () { try { return MailApp.getRemainingDailyQuota(); } catch (e) { return null; } })()
   };
 }
