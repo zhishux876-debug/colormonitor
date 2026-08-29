@@ -439,22 +439,30 @@ function findBy_(pred) {
   for (let i = 0; i < rows.length; i++) {
     const o = {};
     Object.keys(idx).forEach(h => { o[h] = rows[i][idx[h]]; });
-    if (pred(o)) return { sheet: sheet, idx: idx, row: i + 2, slot: o };
+    // raw も返す。**writeRow_ が行を読み直さずに1回の書き込みで済ませるため**
+    if (pred(o)) return { sheet: sheet, idx: idx, row: i + 2, slot: o, raw: rows[i] };
   }
   return null;
 }
 
-/** 1行を部分更新する。version を +1 し、更新日時を打つ。 */
+/**
+ * 1行を部分更新する。version を +1 し、更新日時を打つ。
+ *
+ * **セルごとに setValue を呼ばない。** 以前は項目の数だけ（最大8回）
+ * スプレッドシートへ往復しており、それが管理画面の重さの主因だった。
+ * 行まるごとを1回の setValues で書く。
+ */
 function writeRow_(found, patch, idemKey) {
   const { sheet, idx, row, slot } = found;
-  Object.keys(patch).forEach(h => {
-    if (idx[h] === undefined) return;
-    sheet.getRange(row, idx[h] + 1).setValue(patch[h]);
-  });
-  if (idx['version'] !== undefined) {
-    sheet.getRange(row, idx['version'] + 1).setValue(Number(slot['version'] || 0) + 1);
-  }
-  if (idx['更新日時'] !== undefined) sheet.getRange(row, idx['更新日時'] + 1).setValue(new Date());
+  const width = Object.keys(idx).length;
+  // findBy_ が持ち帰った行を使う。無ければ（呼び出し元が用意しなければ）読む
+  const values = (found.raw ? found.raw.slice(0, width)
+                            : sheet.getRange(row, 1, 1, width).getValues()[0]);
+  while (values.length < width) values.push('');
+  Object.keys(patch).forEach(h => { if (idx[h] !== undefined) values[idx[h]] = patch[h]; });
+  if (idx['version'] !== undefined) values[idx['version']] = Number(slot['version'] || 0) + 1;
+  if (idx['更新日時'] !== undefined) values[idx['更新日時']] = new Date();
+  sheet.getRange(row, 1, 1, width).setValues([values]);
   if (idemKey) {
     // 冪等キー → 枠ID。TTL より長く残す（掃除は sweepIdempotency_）
     PropertiesService.getScriptProperties().setProperty('idem_' + idemKey, String(slot['枠ID']));

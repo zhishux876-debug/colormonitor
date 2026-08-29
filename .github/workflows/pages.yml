@@ -33,8 +33,9 @@ jobs:
 
       - name: Collect public files
         run: |
-          mkdir -p _site
+          mkdir -p _site/admin
           cp index.html _site/
+          cp admin/index.html _site/admin/
           cp .nojekyll _site/ 2>/dev/null || true
           echo "--- 公開するもの ---"
           find _site -type f | sort
@@ -43,6 +44,7 @@ jobs:
         # 列挙したもの以外が紛れ込んだら止める。
         # 「いつのまにか管理画面が公開されていた」を二度と起こさないため。
         run: |
+          # admin/index.html は**管理画面ではなく、長いURLへの中継**（中身は Apps Script 側）
           unexpected=$(find _site -type f ! -name 'index.html' ! -name '.nojekyll')
           if [ -n "$unexpected" ]; then
             echo "公開対象に想定外のファイルがある:"; echo "$unexpected"; exit 1

@@ -75,16 +75,20 @@ with tempfile.TemporaryDirectory() as tmp:
         page.on("pageerror", lambda e: errs.append(str(e)))
         page.on("console", lambda m: errs.append("console:" + m.text) if m.type == "error" else None)
 
+        LIST = {"ok": True, "month": MONTH, "publishAt": MONTH + "-01 09:00", "slots": SLOTS}
+        calls = []
+
         def handler(route, request):
             body = request.post_data or ""
+            calls.append(body.split("&")[0])
             if "action=adminAdd" in body:
                 added_payloads.append(body)
+                # **変更系は最新の一覧も返す。** 画面が読み直さずに済む
                 route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps({"ok": True, "added": ["x"], "skipped": []}))
+                              body=json.dumps({"ok": True, "added": ["x"], "skipped": [],
+                                               "list": LIST}))
                 return
-            route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"ok": True, "month": MONTH,
-                                           "publishAt": MONTH + "-01 09:00", "slots": SLOTS}))
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(LIST))
 
         page.route(API, handler)
         page.goto(page_file.as_uri())
@@ -162,6 +166,11 @@ with tempfile.TemporaryDirectory() as tmp:
             check("日付が2種類", len({s["date"] for s in sent}) == 2, sorted({s["date"] for s in sent}))
             check("時刻が3種類", len({s["time"] for s in sent}) == 3, sorted({s["time"] for s in sent}))
             check("公開の指定も送る", "publish=" in body)
+        # 「変更 → 読み直し」の2往復をやめ、変更の応答に一覧を載せている
+        check("**追加のあとに読み直さない（1往復）**",
+              calls[-1] == "action=adminAdd", calls)
+        check("**開くときも1往復（鍵の確認で取った一覧を使う）**",
+              calls.count("action=adminList") == 1, calls)
         check("追加後は選択が消える",
               "日付を選んでください" in page.inner_text("#picked"), page.inner_text("#picked"))
 

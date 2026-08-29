@@ -31,15 +31,27 @@ function handleAdminPost_(e) {
   if (action.indexOf('admin') !== 0 || action === 'admin') return null;
   if (!verifyKey_(p.key)) return jsonOut_({ ok: false, error: 'unauthorized' });
 
+  // **読むだけの adminList はロックを取らない。**
+  // ロックの取得はそれ自体が待ちを生む。画面を開くたびに待たされていた
+  if (action === 'adminList') {
+    try { return jsonOut_(adminList_(String(p.month || ''))); }
+    catch (err) { return jsonOut_({ ok: false, error: String(err.message || err) }); }
+  }
+
   const lock = LockService.getScriptLock();
   try { lock.waitLock(15000); } catch (err) { return jsonOut_({ ok: false, error: 'busy' }); }
   try {
-    if (action === 'adminList') return jsonOut_(adminList_(String(p.month || '')));
-    if (action === 'adminAdd') return jsonOut_(adminAdd_(p));
-    if (action === 'adminSet') return jsonOut_(adminSet_(p));
-    if (action === 'adminCancel') return jsonOut_(adminCancel_(p));
-    if (action === 'adminDelete') return jsonOut_(adminDelete_(p));
-    return jsonOut_({ ok: false, error: 'unsupported_action' });
+    let out;
+    if (action === 'adminAdd') out = adminAdd_(p);
+    else if (action === 'adminSet') out = adminSet_(p);
+    else if (action === 'adminCancel') out = adminCancel_(p);
+    else if (action === 'adminDelete') out = adminDelete_(p);
+    else return jsonOut_({ ok: false, error: 'unsupported_action' });
+
+    // **変更したら、その場で最新の一覧も返す。**
+    // 画面が「変更 → 読み直し」で2往復していたのを1往復にする
+    if (out.ok) out.list = adminList_(String(p.month || ''));
+    return jsonOut_(out);
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err.message || err) });
   } finally {
@@ -94,6 +106,7 @@ function adminAdd_(p) {
   const idx = headerIndex_(sheet);
   const added = [];
   const skipped = [];
+  const fresh = [];
 
   want.forEach(w => {
     const date = String(w.date || '').trim();
@@ -110,12 +123,17 @@ function adminAdd_(p) {
     row[idx['公開']] = publish;
     row[idx['version']] = 0;
     row[idx['更新日時']] = new Date();
-    sheet.appendRow(row);
+    fresh.push(row);
     added.push(date + ' ' + time);
   });
 
-  // 「時刻」列を文字列書式に固定しておく（あとから手で打っても崩れないように）
-  try { sheet.getRange(2, idx['時刻'] + 1, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@'); } catch (e) {}
+  // **1件ずつ appendRow しない。** 12件足すと12回往復していた。まとめて1回で書く
+  if (fresh.length) {
+    const start = sheet.getLastRow() + 1;
+    sheet.getRange(start, 1, fresh.length, Object.keys(idx).length).setValues(fresh);
+    // 「時刻」列を文字列書式にしておく（あとから手で打っても時刻値に化けないように）
+    try { sheet.getRange(start, idx['時刻'] + 1, fresh.length, 1).setNumberFormat('@'); } catch (e) {}
+  }
   return { ok: true, added: added, skipped: skipped };
 }
 
@@ -342,8 +360,9 @@ function adminJs_(url) {
     // --- 入口 ---
     "$('enter').addEventListener('click',async()=>{",
     "  KEY=$('key').value.trim();if(!KEY)return;say($('gateMsg'),'確認中…');",
-    "  try{await call('adminList',{month:ym(view)});$('gate').hidden=true;$('app').hidden=false;",
-    "    drawChips();await load()}",
+    "  try{const d=await call('adminList',{month:ym(view)});",
+    "    $('gate').hidden=true;$('app').hidden=false;drawChips();",
+    "    apply(d);refreshAdd()}",                       // **鍵の確認で取った一覧をそのまま使う**
     "  catch(e){KEY='';say($('gateMsg'),e.message==='unauthorized'?'管理キーが違います':('つながりません：'+e.message),'err')}});",
     "$('key').addEventListener('keydown',e=>{if(e.key==='Enter')$('enter').click()});",
     // --- 時間帯のチップ ---
@@ -397,11 +416,12 @@ function adminJs_(url) {
     "$('prevM').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);load()});",
     "$('nextM').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);load()});",
     // --- 読み込み ---
+    "function apply(d){slots=d.slots;",
+    "  $('publishNote').textContent='「自動」の枠は '+d.publishAt+' にサイトへ出ます。';",
+    "  drawCal();drawPicked();render()}",
     "async function load(){",
     "  if(busy)return;busy=true;refreshAdd();",
-    "  try{const d=await call('adminList',{month:ym(view)});slots=d.slots;",
-    "    $('publishNote').textContent='「自動」の枠は '+d.publishAt+' にサイトへ出ます。';",
-    "    drawCal();drawPicked();render()}",
+    "  try{apply(await call('adminList',{month:ym(view)}))}",
     "  catch(e){say($('msg'),'読み込めません：'+e.message,'err')}",
     "  finally{busy=false;refreshAdd()}}",
     // --- まとめて追加 ---
@@ -409,10 +429,11 @@ function adminJs_(url) {
     "  if(!days.size||!times.size)return;",
     "  const want=[];[...days].sort().forEach(d=>[...times].sort().forEach(t=>want.push({date:d,time:t})));",
     "  busy=true;refreshAdd();say($('msg'),'追加しています…');",
-    "  try{const d=await call('adminAdd',{slots:JSON.stringify(want),publish:$('pub').value});",
+    "  try{const d=await call('adminAdd',{slots:JSON.stringify(want),publish:$('pub').value,month:ym(view)});",
     "    say($('msg'),d.added.length+'件を追加しました'+",
     "      (d.skipped.length?'（'+d.skipped.length+'件は既にあるので飛ばしました）':''),'ok');",
-    "    days.clear();busy=false;await load()}",
+    "    days.clear();busy=false;",
+    "    if(d.list)apply(d.list);else await load();refreshAdd()}",
     "  catch(e){busy=false;refreshAdd();say($('msg'),'追加できませんでした：'+e.message,'err')}});",
     // --- 一覧 ---
     "function render(){",
@@ -456,7 +477,9 @@ function adminJs_(url) {
     "  el.append(acts);return el}",
     "async function run(btn,action,extra){",
     "  btn.disabled=true;say($('msg'),'処理中…');",
-    "  try{await call(action,extra);say($('msg'),'変更しました','ok');await load()}",
+    "  try{const d=await call(action,Object.assign({month:ym(view)},extra));",
+    "    say($('msg'),'変更しました','ok');",
+    "    if(d.list)apply(d.list);else await load()}",
     "  catch(e){btn.disabled=false;",
     "    const m={stale:'ほかで変更されています。読み直します',",
     "      has_booking:'予約が入っているので変えられません（先に取り消してください）',",

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>予約枠の管理へ移動します</title>
+  <!--
+    管理画面そのものではない。**Apps Script の長いURLへ送るだけの中継。**
+
+      https://zhishux876-debug.github.io/colormonitor/admin/
+        → https://script.google.com/macros/s/AKfy…/exec?action=admin
+
+    Apps Script のURLは Google が決めるもので短くできない。スマホで打つには長すぎるので、
+    覚えられる入口をこちら側に置く。**中身の守りは変わらない**（管理キーが要る）。
+    予約ページのソースには同じ /exec が既に入っているので、隠し場所が増えるわけでもない。
+
+    デプロイをやり直して /exec が変わったら、下の URL を書き換える。
+  -->
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+      background:#fbf8f4;color:#34302e;line-height:1.8;
+      font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif}
+    main{max-width:420px;text-align:center}
+    h1{font-size:1.1rem;margin:0 0 10px}
+    p{margin:0 0 18px;font-size:.9rem;color:#706965}
+    a{display:inline-flex;align-items:center;justify-content:center;min-height:52px;
+      padding:12px 26px;border-radius:999px;background:#34302e;color:#fff;text-decoration:none}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>予約枠の管理へ移動します</h1>
+    <p>自動で開かないときは、下のボタンを押してください。</p>
+    <a id="go" href="https://script.google.com/macros/s/AKfycbxKIzUKsnNqaOz-jggpH0e6aKgTd5ElSvCz-wH1d22B8BzRjIzglqkfHSXBjal1m_dwnA/exec?action=admin">管理画面をひらく</a>
+  </main>
+  <script>
+    /* meta refresh を使わない。**戻るボタンで戻れなくなる**ため。
+       location.replace なら履歴を残さずに送れる */
+    location.replace(document.getElementById('go').href);
+  </script>
+</body>
+</html>
