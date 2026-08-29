@@ -36,7 +36,7 @@ const SHEET_NAME = '予約枠';
  * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
  * **コードを直したらここを上げる。**
  */
-const BUILD = '2026-08-29h';
+const BUILD = '2026-08-29i';
 
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
@@ -149,8 +149,9 @@ function selfTest_() {
           installed: true,
           nextMonth: key,
           bookable: n,
-          wouldSend: n === 0,
-          sendDays: (typeof REMIND_DAYS !== 'undefined') ? REMIND_DAYS : null
+          alwaysSendOn: (typeof REMIND_DAY !== 'undefined') ? REMIND_DAY : null,
+          nagOn: (typeof NAG_DAY !== 'undefined') ? NAG_DAY : null,
+          nagWouldSend: n === 0
         };
       } catch (e) { return { installed: true, error: String(e.message || e) }; }
     })(),
@@ -1520,7 +1521,18 @@ function adminJs_(url) {
  *  - `sendEmail` が成功しても、受信箱に届いたことは保証しない
  */
 
-const REMIND_DAYS = [25, 28];   // この日に「翌月が空なら」送る
+/**
+ * **25日は、枠が入っていても必ず送る。**
+ *
+ * 以前は「翌月が空のときだけ」送っていた。正しく動いていても何も届かないので、
+ * **止まっているのか正常なのか区別できなかった。**
+ * 毎月必ず1通届く形にすれば、"25日に来ない" こと自体が異常の合図になる。
+ *
+ * 28日は、まだ空のときだけ念押しする（入っていれば送らない。ただの催促なので）。
+ */
+const REMIND_DAY = 25;          // **必ず送る日**
+const NAG_DAY = 28;             // 翌月がまだ空のときだけ、もう一度送る日
+const REMIND_DAYS = [REMIND_DAY, NAG_DAY];
 const REMIND_HOUR = 9;          // 送る時刻（JST。9時ちょうどではなく9時台）
 const TZ = 'Asia/Tokyo';
 const LOG_SHEET = 'REMINDER_LOG';
@@ -1535,29 +1547,37 @@ function installReminderTrigger() {
   return 'ok（失敗通知は、いま実行したアカウントへ届きます）';
 }
 
-/** 毎日走り、REMIND_DAYS の日だけ判定する。 */
+/**
+ * 毎日走り、25日（必ず）と28日（まだ空なら）に送る。
+ *
+ * **25日は枠が入っていても送る。** 「届かない＝正常」だと、トリガーが止まっていても
+ * 気づけない。毎月必ず1通来る形にすれば、**来ないこと自体が異常の合図**になる。
+ */
 function remindMonthlySlots() {
   const today = new Date();
   const day = Number(Utilities.formatDate(today, TZ, 'd'));
-  const days = REMIND_DAYS.slice().sort((a, b) => a - b);
-  if (days.indexOf(day) === -1) return;
+  const isRemind = day === REMIND_DAY;
+  const isNag = day === NAG_DAY;
+  if (!isRemind && !isNag) return;
 
   const monthKey = nextMonthKey_(today);
-  if (alreadyLogged_(monthKey, day)) return;      // 同じ月・同じ通知日は1回だけ
+  if (alreadyLogged_(monthKey, day)) return;      // 同じ月・同じ日は1回だけ
 
   const count = countBookableSlots_(monthKey);
-  if (count > 0) {
-    writeLog_(monthKey, day, 'skipped', `${count}件あるため送らない`);
+
+  // 28日はただの催促。入っていれば送らない（25日には必ず送っている）
+  if (isNag && count > 0) {
+    writeLog_(monthKey, day, 'skipped', `${count}件あるため念押しは送らない`);
     return;
   }
 
   const props = PropertiesService.getScriptProperties();
-  const to = props.getProperty('REMIND_EMAIL');
+  const to = [props.getProperty('REMIND_EMAIL'), props.getProperty('REMIND_EMAIL_2')]
+    .filter(Boolean).join(',');
   if (!to) {
     writeLog_(monthKey, day, 'error', 'REMIND_EMAIL が未設定');
     throw new Error('REMIND_EMAIL がスクリプトプロパティに無い');
   }
-
   if (MailApp.getRemainingDailyQuota() < 1) {
     writeLog_(monthKey, day, 'error', '本日の送信クォータを使い切っている');
     throw new Error('mail_quota_exhausted');
@@ -1565,31 +1585,36 @@ function remindMonthlySlots() {
 
   const adminUrl = props.getProperty('ADMIN_URL') || '';
   const label = monthKey.replace('-', '年') + '月';
-  const isLast = day === days[days.length - 1];
+  const subject = count === 0
+    ? `【hikari hitoiro】${label}の予約枠がまだ入っていません`
+    : `【hikari hitoiro】${label}の予約枠は${count}件です`;
+
+  const body = (count === 0
+    ? [`${label}に、予約できる枠が1件もありません。`,
+       '',
+       'このままだと、予約ページは「枠が空き次第ご案内します」の表示のまま',
+       `${label}に入ります。`,
+       '',
+       isNag
+         ? '※これは念押しです。入力が済めば、次は来月の' + REMIND_DAY + '日にお送りします。'
+         : '※入力が済まなければ、' + NAG_DAY + '日にもう一度お送りします。']
+    : [`${label}に、予約できる枠が ${count}件 入っています。`,
+       '',
+       'このままで問題なければ、何もしなくて大丈夫です。',
+       '増やす・減らす・休みにする場合は、管理画面から変更してください。'])
+    .concat([
+      '',
+      adminUrl ? `管理画面: ${adminUrl}` : '',
+      '',
+      '---',
+      `このお知らせは毎月${REMIND_DAY}日に必ず届きます。`,
+      '**届かない月があったら、仕掛けが止まっています。**',
+      'Apps Script の「トリガー」を開いて、remindMonthlySlots が残っているか確かめてください。'
+    ]).filter(Boolean).join(String.fromCharCode(10));
 
   try {
-    MailApp.sendEmail({
-      to: to,
-      subject: `【hikari hitoiro】${label}の予約枠がまだ入っていません`,
-      body: [
-        `${label}に、予約できる枠が1件もありません。`,
-        '',
-        'このままだと、予約ページは「枠が空き次第ご案内します」の表示のまま',
-        `${label}に入ります。`,
-        '',
-        adminUrl ? `管理画面: ${adminUrl}` : '管理画面から枠を追加してください。',
-        '',
-        isLast
-          ? '※このお知らせは今月最後です。次は来月の' + days[0] + '日に送ります。'
-          : `※入力が済むまで、${days[days.length - 1]}日にもう一度送ります。`,
-        '',
-        '---',
-        'このメールは予約枠スプレッドシートの Apps Script から自動送信しています。',
-        'メールが届かない月があっても、枠が入っているとは限りません。',
-        '月末には管理画面を一度開いて確かめてください。'
-      ].join('\n')
-    });
-    writeLog_(monthKey, day, 'sent', to);
+    MailApp.sendEmail({ to: to, subject: subject, body: body });
+    writeLog_(monthKey, day, 'sent', `${count}件 / ${to}`);
   } catch (e) {
     writeLog_(monthKey, day, 'error', String(e.message || e));
     throw e;
@@ -1627,7 +1652,10 @@ function countBookableSlots_(monthKey) {
       const s = String(row[iStatus]).trim();
       if (s === '休み' || s === '受付なし' || s === '無効') return;   // 塞いだ日は在庫ではない
     }
-    if (iPublic !== -1 && row[iPublic] !== true && String(row[iPublic]).toUpperCase() !== 'TRUE') return;
+    // **「公開」列は TRUE/FALSE ではない。** 自動 / 即時 / なし の3値。
+    // TRUE を期待していたので、**枠が入っていても常に0件と数えていた**（テストで検出）。
+    // 「なし」は出さないと決めた枠なので数えない。空欄は既定の「自動」とみなす
+    if (iPublic !== -1 && String(row[iPublic]).trim() === 'なし') return;
     n++;
   });
   return n;

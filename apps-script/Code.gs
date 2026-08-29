@@ -16,7 +16,7 @@ const SHEET_NAME = '予約枠';
  * 別プロジェクト）。どれも HTTP からは同じに見えるので、版を名乗らせる。
  * **コードを直したらここを上げる。**
  */
-const BUILD = '2026-08-29h';
+const BUILD = '2026-08-29i';
 
 const HEADERS = ['日付', '時間', '状態', '更新日時'];
 const ALLOWED_STATUS = ['予約可能', '仮押さえ', '予約済み', '休み'];
@@ -129,8 +129,9 @@ function selfTest_() {
           installed: true,
           nextMonth: key,
           bookable: n,
-          wouldSend: n === 0,
-          sendDays: (typeof REMIND_DAYS !== 'undefined') ? REMIND_DAYS : null
+          alwaysSendOn: (typeof REMIND_DAY !== 'undefined') ? REMIND_DAY : null,
+          nagOn: (typeof NAG_DAY !== 'undefined') ? NAG_DAY : null,
+          nagWouldSend: n === 0
         };
       } catch (e) { return { installed: true, error: String(e.message || e) }; }
     })(),
