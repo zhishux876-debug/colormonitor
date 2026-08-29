@@ -2,7 +2,7 @@
 
 hikari hitoiro の16タイプパーソナルカラー診断・モニター募集用の予約サイト。
 
-- 公開: <https://zhishux876-debug.github.io/colormonitor/>
+- 公開: <https://nirareba0.github.io/colormonitor/>
 - 予約枠の正本: Google スプレッドシート（`apps-script/DEPLOY.md` に記載）
 - 要件と設計の正本: `BOOKING_SPEC.md`
 

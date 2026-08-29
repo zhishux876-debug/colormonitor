@@ -166,7 +166,7 @@
 **短いほうの入口を使ってください。**
 
 ```
-https://zhishux876-debug.github.io/colormonitor/admin/
+https://nirareba0.github.io/colormonitor/admin/
 ```
 
 Apps Script の長いURL（`.../exec?action=admin`）へ中継するだけのページです。
