@@ -56,8 +56,8 @@ with sync_playwright() as pw:
     b, page, calls = make_page(pw, availability=SLOTS)
     check("availability を GET する", any(c[0] == "GET" for c in calls),
           [c[0] for c in calls])
-    printed = page.eval_on_selector_all("#slotList li", "e=>e.map(x=>x.textContent)")
-    check("APIの枠が本文一覧に出る", len(printed) == 3 and "9月19日" in printed[0], printed)
+    check("読み込み中の表示が消える", not page.is_visible("#calState"),
+          page.inner_text("#calState"))
     check("月ラベルが9月", "9月" in page.inner_text("#month"), page.inner_text("#month"))
     enabled = page.eval_on_selector_all("#days button:not([disabled])", "e=>e.map(x=>x.textContent)")
     check("有効日は19と20だけ", enabled == ["19", "20"], enabled)
@@ -101,14 +101,17 @@ with sync_playwright() as pw:
 
     print("\n=== 枠が無い場合 ===")
     b, page, _ = make_page(pw, availability=[])
-    check("枠なしと出る", "ありません" in page.inner_text("#slotList"), page.inner_text("#slotList"))
+    check("枠なしとカレンダーの中に出る", "ありません" in page.inner_text("#calState"),
+          page.inner_text("#calState"))
+    check("状態表示の枠は空のまま", page.inner_text("#selection").strip() == "",
+          page.inner_text("#selection"))
     check("CTA が無効", page.eval_on_selector("#lineBooking", "e=>e.disabled"))
     check("文言が変わる", "空き次第" in page.inner_text("#lineBooking"), page.inner_text("#lineBooking"))
     b.close()
 
     print("\n=== 取得に失敗した場合 ===")
     b, page, _ = make_page(pw, fail_availability=True)
-    txt = page.inner_text("#slotList")
+    txt = page.inner_text("#calState")
     check("古い枠へ落とさない", "9月" not in txt and "確認できません" in txt, txt)
     check("CTA が無効", page.eval_on_selector("#lineBooking", "e=>e.disabled"))
     check("LINEへ誘導する", "LINE" in page.inner_text("#lineBooking"), page.inner_text("#lineBooking"))
