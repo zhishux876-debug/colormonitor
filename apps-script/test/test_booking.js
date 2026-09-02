@@ -4,7 +4,8 @@ const path = require('path');
 const vm = require('vm');
 const mock = require('./gas_mock');
 
-const DIR = 'C:/Users/zhish/lp-factory/deploy-colormonitor/apps-script';
+// **絶対パスを書かない。** リポジトリを移すたびに落ちる（2026-09-02 に実際に落ちた）
+const DIR = path.join(__dirname, '..');
 const ctx = vm.createContext(Object.assign({ console, Date, Math, JSON, String, Number, Object, Array, isNaN }, mock));
 
 for (const f of ['Code.gs', 'Booking.gs']) {
@@ -37,8 +38,11 @@ function addSlot(id, date, time, state, pub) {
 
 const soon = new Date(Date.now() + 30 * 24 * 3600 * 1000);   // 30日後
 const D = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`;
-addSlot('slot_a', D, '10:00');
-addSlot('slot_b', D, '13:00');
+// **「即時」にする。** 既定の「自動」だと 30日後の月がまだ公開日を迎えていない日に走らせた
+// だけで全部落ちる（2026-09-02 に実際に落ちた）。公開日の判定は下の「公開日の計算」で
+// 日付を固定して確かめる。ここで見たいのは仮予約・承認・却下の筋道
+addSlot('slot_a', D, '10:00', '空き', '即時');
+addSlot('slot_b', D, '13:00', '空き', '即時');
 addSlot('slot_c', D, '15:00', '空き', 'なし');           // 公開しない
 const past = new Date(Date.now() - 24 * 3600 * 1000);
 addSlot('slot_past', `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}-${String(past.getDate()).padStart(2, '0')}`, '10:00', '空き', '即時');
