@@ -31,9 +31,9 @@ hikari hitoiro の16タイプパーソナルカラー診断・モニター募集
 | | |
 | :--- | :--- |
 | `index.html` | 予約ページ。**これだけが公開される** |
-| `admin/index.html` | 管理画面（**旧仕様のまま。作り直しが必要**） |
+| `admin/index.html` | 管理画面への**中継だけ**。実体は Apps Script が返す `?action=admin` |
 | `apps-script/` | Apps Script のソース。`ALL-IN-ONE.gs` が貼る用の1枚 |
-| `apps-script/test/` | Node で動かすテスト（43件） |
+| `apps-script/test/` | Node で動かすテスト（104件） |
 | `BOOKING_SPEC.md` | 要件・設計・決定の正本 |
 | `CALENDAR_TODO.md` | 運用の未決事項 |
 
@@ -54,12 +54,38 @@ CSP を付けて配信する場合、`connect-src` と `frame-src` を開けな�
 
 ## テスト
 
+このリポジトリの中で（依存なし。Node だけ）:
+
 ```powershell
-node deploy-colormonitor/apps-script/test/test_booking.js
-.venv/Scripts/python.exe scripts/verify.py deploy-colormonitor/index.html --fixed briefs/colormonitor.md
+node apps-script/test/test_booking.js     # 予約・承認・却下・期限切れ
+node apps-script/test/test_admin.js       # 管理画面。**シートへの往復回数の上限もここ**
+node apps-script/test/test_reminder.js    # 月末リマインド
 ```
+
+意匠と表示の検査は工房（`lp-factory`）側の道具を使う。**このリポジトリは
+工房の外にあるので、パスを渡す**:
+
+```powershell
+cd ~/lp-factory
+.venv/Scripts/python.exe scripts/verify.py ~/deploy-colormonitor/index.html --fixed briefs/colormonitor.md
+.venv/Scripts/python.exe scripts/design_spec_lint.py ~/deploy-colormonitor/index.html
+```
+
+## 管理画面
+
+実体は Apps Script が返す（`apps-script/Admin.gs`）。`admin/index.html` はそこへ送るだけの中継。
+
+- **月の移動で待たせない。** 一度見た月は覚えていて、押した瞬間に出す
+- **覚えた分をそのまま信じない。** 画面に「いつ時点の一覧か」を出し、裏で必ず取り直す
+- **タブに戻ったら必ず取り直す**（フォーカス・60秒ごとにも）。
+  予約は施主が見ていないあいだに入る
+- 更新は `version` を照合する。ずれていれば `stale` で拒否して読み直す
+
+契約は `BOOKING_SPEC.md` §7.2 / §7.4。往復回数の上限は `apps-script/test/test_admin.js` が縛る。
 
 ## まだできていないこと
 
-- **管理画面が旧4列のまま。** 新しい列・状態・差分更新へ作り直す
 - `Code.gs` の `saveSlots_` が全消し保存のまま（いまは予約列を検出すると拒否する）
+- 管理キーは開くたびに入力する。**Apps Script のサンドボックスは
+  オリジン（`*.googleusercontent.com` の副ドメイン）が入れ替わるので、
+  ブラウザに覚えさせても当てにならない。** そもそもストレージAPIは使わない方針
