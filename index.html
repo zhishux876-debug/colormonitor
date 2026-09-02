@@ -46,6 +46,9 @@
             secondSlot=$('secondSlot'),result=$('result'),submitBtn=$('submitBooking');
 
       let open=[],byDate={},view=null,selected=null,selectedTime='',selectedId='',idem='',busy=false;
+      /* 最後に空き状況を確かめた時刻。**開きっぱなしのカレンダーが一番危ない。**
+         枠は他の人が埋める。lastLoad を見て、戻ってきたときと開いているあいだに取り直す */
+      let lastLoad=0;
 
       const parse=s=>{const p=String(s).split('-').map(Number);return new Date(p[0],p[1]-1,p[2])};
       const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -64,11 +67,16 @@
       /* ---- 取得 ---------------------------------------------------- */
       /* keepMsg: 直前に出したメッセージ（「埋まってしまいました」等）を消さずに読み直す。
          これを付けないと、再取得の「確認しています…」で理由が上書きされて消える */
-      async function load(keepMsg){
-        busy=true;cta.disabled=true;
-        cta.textContent='空き状況を確認しています…';
-        if(!keepMsg)say('');
-        if(!open.length)calSay('空き状況を読み込んでいます…');
+      /* quiet: 裏での取り直し。**押せる状態や文言をいじらない。**
+         「確認しています…」を出すのは人が待っているときだけで、
+         見ていないあいだの取り直しで画面をちらつかせない */
+      async function load(keepMsg,quiet){
+        if(!quiet){
+          busy=true;cta.disabled=true;
+          cta.textContent='空き状況を確認しています…';
+          if(!keepMsg)say('');
+          if(!open.length)calSay('空き状況を読み込んでいます…');
+        }
         try{
           const res=await fetch(API+'?action=availability&t='+Date.now(),{cache:'no-store'});
           if(!res.ok)throw new Error('HTTP '+res.status);
@@ -78,8 +86,14 @@
           byDate={};
           open.forEach(s=>{(byDate[s.date]=byDate[s.date]||[]).push(s)});
           Object.keys(byDate).forEach(k=>byDate[k].sort((a,b)=>a.time.localeCompare(b.time)));
+          keepPick();
           render(keepMsg);
         }catch(err){
+          /* **裏での取り直しが失敗しても、出ているものは壊さない。**
+             通信が一瞬途切れただけで画面が空になる方が実害が大きい。
+             古い表示のまま送っても、確定はサーバが枠を見直すので二重予約にはならない
+             （埋まっていれば slot_taken が返り、下の catch で読み直す） */
+          if(quiet)return;
           /* **古い枠へ落とさない。** 埋まった枠を案内する方が実害が大きい */
           open=[];byDate={};
           month.textContent=' ';days.replaceChildren();timeArea.hidden=true;
@@ -90,8 +104,18 @@
         }finally{
           /* **ここで無条件に有効化しない。** 枠が無い／取得に失敗したときは
              押せてはいけない。押せるかどうかは render() と catch が決める */
-          busy=false;
+          if(!quiet)busy=false;
+          lastLoad=Date.now();
         }
+      }
+
+      /* 取り直したあと、選んでいた枠が消えていたら**選択を残さない。**
+         残すと「選べているのに送ると埋まっている」になり、名前を入れたあとで断られる */
+      function keepPick(){
+        if(selected&&!byDate[iso(selected)])selected=null;
+        if(!selectedId||open.some(s=>s.slotId===selectedId))return;
+        selectedId='';selectedTime='';
+        say('選んでいた日時は、ちょうど埋まりました。別の日時をお選びください。');
       }
 
       /* ---- 描画 ---------------------------------------------------- */
@@ -235,6 +259,25 @@
 
       prev.addEventListener('click',()=>{view.setMonth(view.getMonth()-1);drawMonth()});
       next.addEventListener('click',()=>{view.setMonth(view.getMonth()+1);drawMonth()});
+
+      /* ---- 必ず最新を映す ------------------------------------------------
+         カレンダーは「開いた瞬間の空き」を映したまま置き去りにされる。
+         **タブに戻ったとき・戻るボタンで返ってきたとき・開いているあいだ**は取り直す。
+         入力中（お名前のダイアログが開いているあいだ）は触らない。
+         裏で選択が消えると、送信する枠を見失う */
+      const FRESH_MS=60000;
+      function revalidate(force){
+        if(busy||document.hidden||nameDialog.open)return;
+        if(!force&&Date.now()-lastLoad<FRESH_MS)return;
+        load(true,true);
+      }
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)revalidate(true)});
+      /* LINEへ飛んで戻るボタンで返ってくる導線がある。**bfcache から復帰すると
+         止まったままの画面がそのまま出る**ので、そこでも取り直す */
+      window.addEventListener('pageshow',e=>{if(e.persisted)revalidate(true)});
+      window.addEventListener('focus',()=>revalidate(false));
+      setInterval(()=>revalidate(false),FRESH_MS);
+
       load();
     })();
   </script>

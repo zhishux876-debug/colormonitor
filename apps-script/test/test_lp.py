@@ -2,7 +2,8 @@ import json
 import pathlib
 from playwright.sync_api import sync_playwright
 
-URL = pathlib.Path(r"C:\Users\zhish\lp-factory\deploy-colormonitor\index.html").as_uri()
+# **絶対パスを書かない。** リポジトリを移した瞬間に落ちる（2026-09-02 に実際に落ちた）
+URL = (pathlib.Path(__file__).resolve().parents[2] / "index.html").as_uri()
 API = "**/macros/s/**"
 
 SLOTS = [
@@ -11,6 +12,19 @@ SLOTS = [
     {"slotId": "s3", "date": "2026-09-20", "time": "13:00"},
     {"slotId": "s4", "date": "2026-10-05", "time": "10:00"},
 ]
+
+# **この検査は日付に縛られている。** 枠の日付・月ラベル「9月」・日のボタン「19」「20」が
+# 本文のあちこちに直接書いてある。過ぎるとカレンダーが枠を出さなくなり、
+# 「どこが壊れたのか分からない失敗」が一気に並ぶ。
+# 先に1行で落として、直し方を名指しする（2026-09-02 に test_booking.js で実際に起きた）
+import datetime as _dt
+_oldest = min(_dt.date.fromisoformat(x["date"]) for x in SLOTS)
+if _oldest <= _dt.date.today():
+    raise SystemExit(chr(10).join([
+        f"この検査の枠は {_oldest} 始まりで、もう過去です。",
+        "SLOTS の日付を先の日付へ更新し、あわせて本文の「9月」「19」「20」も直してください。",
+        "（枠が過去だとカレンダーに出ないので、以降の検査はすべて意味を失います）",
+    ]))
 
 passed = failed = 0
 
@@ -130,6 +144,74 @@ with sync_playwright() as pw:
     check("埋まったことを伝える", "埋まって" in page.inner_text("#selection"),
           page.inner_text("#selection"))
     check("結果パネルは出さない", not page.is_visible("#result"))
+    b.close()
+
+    print("\n=== 開きっぱなしのカレンダーを最新にする ===")
+    # **枠は他の人が埋める。** 開いた瞬間の空き状況を映したまま置き去りにしない。
+    # タブに戻ったとき・戻るボタンで返ってきたときは、間隔を待たずに取り直す
+    live = list(SLOTS)
+    gets = []
+
+    b = pw.chromium.launch()
+    ctx = b.new_context(viewport={"width": 1280, "height": 1000}, timezone_id="Asia/Tokyo")
+    page = ctx.new_page()
+    jserrs = []
+    page.on("pageerror", lambda e: jserrs.append(str(e)))
+
+    def live_handler(route, request):
+        if request.method == "GET":
+            gets.append(request.url)
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"ok": True, "slots": live}))
+        else:
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"ok": True, "code": "H7K3Q",
+                                           "date": "2026-09-20", "time": "13:00"}))
+
+    page.route(API, live_handler)
+    page.goto(URL)
+    page.wait_for_timeout(700)
+    n0 = len(gets)
+    check("最初に1回だけ取る", n0 == 1, gets)
+
+    # 選んでおいてから、その枠がサーバー側で埋まる
+    page.click("#days button:not([disabled]) >> text='19'")
+    page.wait_for_timeout(120)
+    page.click("#timeSlots button >> nth=0")
+    page.wait_for_timeout(120)
+    check("選べている", "希望日時" in page.inner_text("#selection"), page.inner_text("#selection"))
+
+    live = [s for s in SLOTS if s["slotId"] != "s1"]
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_timeout(700)
+    check("**タブに戻ったら取り直す**", len(gets) > n0, gets)
+    check("**埋まった日はカレンダーから消える**",
+          page.eval_on_selector_all("#days button:not([disabled])",
+                                    "e=>e.every(x=>x.textContent!=='19')"),
+          page.eval_on_selector_all("#days button:not([disabled])", "e=>e.map(x=>x.textContent)"))
+    check("**選んでいた枠が消えたら、選択も残さない**",
+          "埋まりました" in page.inner_text("#selection"), page.inner_text("#selection"))
+
+    # 取り直しに失敗しても、出ているものは壊さない
+    n1 = len(gets)
+
+    def dead_handler(route, request):
+        if request.method == "GET":
+            gets.append(request.url)
+            route.abort()
+        else:
+            route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+
+    page.unroute(API)
+    page.route(API, dead_handler)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_timeout(700)
+    check("失敗しても取り直しには行く", len(gets) > n1, (n1, len(gets)))
+    check("**裏での取り直しが失敗しても、出ているものを壊さない**",
+          page.eval_on_selector_all("#days button:not([disabled])", "e=>e.length") > 0
+          and not page.is_visible("#calState"),
+          page.eval_on_selector_all("#days button:not([disabled])", "e=>e.length"))
+    check("JS は落ちない", not jserrs, jserrs)
     b.close()
 
 print(f"\n{passed} PASS / {failed} FAIL")
