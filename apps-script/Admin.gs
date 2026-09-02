@@ -47,16 +47,20 @@ function handleAdminPost_(e) {
   const lock = LockService.getScriptLock();
   try { lock.waitLock(15000); } catch (err) { return jsonOut_({ ok: false, error: 'busy' }); }
   try {
+    // **シートを読むのはここ1回だけ。** 以前は 探す → 書く → 一覧を作る で
+    // 操作ごとに3〜4回読んでおり、それが管理画面の待ち時間の主因だった
+    const t = slotTable_();
     let out;
-    if (action === 'adminAdd') out = adminAdd_(p);
-    else if (action === 'adminSet') out = adminSet_(p);
-    else if (action === 'adminCancel') out = adminCancel_(p);
-    else if (action === 'adminDelete') out = adminDelete_(p);
+    if (action === 'adminAdd') out = adminAdd_(p, t);
+    else if (action === 'adminSet') out = adminSet_(p, t);
+    else if (action === 'adminCancel') out = adminCancel_(p, t);
+    else if (action === 'adminDelete') out = adminDelete_(p, t);
     else return jsonOut_({ ok: false, error: 'unsupported_action' });
 
     // **変更したら、その場で最新の一覧も返す。**
-    // 画面が「変更 → 読み直し」で2往復していたのを1往復にする
-    if (out.ok) out.list = adminList_(String(p.month || ''));
+    // 画面が「変更 → 読み直し」で2往復していたのを1往復にする。
+    // 表は書き込みで最新になっているので、ここで読み直さない
+    if (out.ok) out.list = adminList_(String(p.month || ''), t);
     return jsonOut_(out);
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err.message || err) });
@@ -69,13 +73,21 @@ function handleAdminPost_(e) {
  * 操作
  * ------------------------------------------------------------------ */
 
-/** その月の枠を全部返す。**管理画面なので予約者名も返す。** */
-function adminList_(month) {
-  const rows = readSlots_B().filter(s => !month || fmtDate_(s['日付']).slice(0, 7) === month);
+/**
+ * その月の枠を全部返す。**管理画面なので予約者名も返す。**
+ *
+ * `t` を渡せばシートを読まない（変更操作のあと、同じ読み取りを使い回すため）。
+ */
+function adminList_(month, t) {
+  const table = t || slotTable_();
+  const rows = tableSlots_(table).filter(s => !month || fmtDate_(s['日付']).slice(0, 7) === month);
   const now = new Date();
   return {
     ok: true,
     month: month,
+    // **画面が「いつ時点の一覧か」を出せるようにする。**
+    // 開いたまま放置された画面が、古い空き状況を最新の顔で見せないため
+    readAt: Utilities.formatDate(now, B_TZ, 'HH:mm:ss'),
     publishAt: month ? Utilities.formatDate(publishAtFor_(month + '-01'), B_TZ, 'yyyy-MM-dd HH:mm') : '',
     slots: rows.map(s => ({
       slotId: s['枠ID'],
@@ -97,19 +109,20 @@ function adminList_(month) {
  * 枠を足す。**同じ日時が既にあれば飛ばす（冪等）。**
  * 同じ月を2回作っても重複しないし、既にある予約を壊さない。
  */
-function adminAdd_(p) {
+function adminAdd_(p, t) {
   let want;
   try { want = JSON.parse(p.slots || '[]'); } catch (e) { return { ok: false, error: 'invalid_json' }; }
   if (!Array.isArray(want) || !want.length) return { ok: false, error: 'no_slots' };
   if (want.length > 200) return { ok: false, error: 'too_many' };
 
-  const sheet = bookingSheet_();
+  const table = t || slotTable_();
+  const sheet = table.sheet;
   const existing = {};
-  readSlots_B().forEach(s => { existing[fmtDate_(s['日付']) + ' ' + timeOf_(s)] = true; });
+  tableSlots_(table).forEach(s => { existing[fmtDate_(s['日付']) + ' ' + timeOf_(s)] = true; });
 
   const publish = [PUB.auto, PUB.now, PUB.never].indexOf(String(p.publish)) === -1
     ? PUB.auto : String(p.publish);
-  const idx = headerIndex_(sheet);
+  const idx = table.idx;
   const added = [];
   const skipped = [];
   const fresh = [];
@@ -135,17 +148,22 @@ function adminAdd_(p) {
 
   // **1件ずつ appendRow しない。** 12件足すと12回往復していた。まとめて1回で書く
   if (fresh.length) {
-    const start = sheet.getLastRow() + 1;
+    // 行数は持ち帰った表から数える（`getLastRow()` をもう一度呼ばない）。
+    // 表の1行目はヘッダーなので、次に書く行は rows.length + 2
+    const start = table.rows.length + 2;
     sheet.getRange(start, 1, fresh.length, Object.keys(idx).length).setValues(fresh);
     // 「時刻」列を文字列書式にしておく（あとから手で打っても時刻値に化けないように）
     try { sheet.getRange(start, idx['時刻'] + 1, fresh.length, 1).setNumberFormat('@'); } catch (e) {}
+    // **表にも足す。** このあと同じ読み取りで一覧を返すので、足した枠がすぐ映る
+    fresh.forEach(r => table.rows.push(r));
   }
   return { ok: true, added: added, skipped: skipped };
 }
 
 /** 状態か公開を変える。**予約の入っている枠は状態を触らせない。** */
-function adminSet_(p) {
-  const found = findSlot_(String(p.slotId || ''));
+function adminSet_(p, t) {
+  const table = t || slotTable_();
+  const found = findInTable_(table, String(p.slotId || ''));
   if (!found) return { ok: false, error: 'slot_not_found' };
   const slot = found.slot;
   if (Number(p.version) !== Number(slot['version'] || 0)) {
@@ -174,8 +192,9 @@ function adminSet_(p) {
 }
 
 /** 予約を取り消して枠を空きへ戻す。**履歴には残す。** */
-function adminCancel_(p) {
-  const found = findSlot_(String(p.slotId || ''));
+function adminCancel_(p, t) {
+  const table = t || slotTable_();
+  const found = findInTable_(table, String(p.slotId || ''));
   if (!found) return { ok: false, error: 'slot_not_found' };
   const slot = found.slot;
   if (Number(p.version) !== Number(slot['version'] || 0)) {
@@ -188,14 +207,16 @@ function adminCancel_(p) {
   const reason = '管理画面から取消' + (p.reason ? '：' + String(p.reason).slice(0, 100) : '');
   releaseRow_(found, reason);
   if (startOf_(slot) <= new Date()) {
-    writeRow_(findSlot_(String(p.slotId)), { '状態': ST.closed }, '');
+    // 表は書き戻し済みなので、ここで探し直してもシートは読まない
+    writeRow_(findInTable_(table, String(p.slotId)), { '状態': ST.closed }, '');
   }
   return { ok: true };
 }
 
 /** 枠そのものを消す。**予約が付いていたものは消さない**（履歴との対応が切れる）。 */
-function adminDelete_(p) {
-  const found = findSlot_(String(p.slotId || ''));
+function adminDelete_(p, t) {
+  const table = t || slotTable_();
+  const found = findInTable_(table, String(p.slotId || ''));
   if (!found) return { ok: false, error: 'slot_not_found' };
   const slot = found.slot;
   if (Number(p.version) !== Number(slot['version'] || 0)) {
@@ -207,6 +228,9 @@ function adminDelete_(p) {
   // 履歴に残っている枠を消すと、予約履歴からの参照が切れる
   if (slot['予約ID'] || hasHistory_(String(slot['枠ID']))) return { ok: false, error: 'has_history' };
   found.sheet.deleteRow(found.row);
+  // **表からも抜く。** 抜かないと、このあと返す一覧に消したはずの枠が残り、
+  // それより下の行の行番号もずれる
+  table.rows.splice(found.row - 2, 1);
   return { ok: true };
 }
 
@@ -297,6 +321,11 @@ function adminPage_() {
 '<button id="nextM" class="ghost" aria-label="次の月">→</button></div>' +
 '<p class="note" id="publishNote"></p>' +
 
+// **いつ時点の表示かを必ず出す。** 覚えた月をすぐ出す代わりに、
+// それが「いま」なのか「さっき」なのかを黙らない
+'<div class="freshbar"><p class="fresh" id="fresh" aria-live="polite"></p>' +
+'<button id="reload" class="ghost" type="button">最新にする</button></div>' +
+
 '<div class="cal">' +
 '<div class="week"><span>日</span><span>月</span><span>火</span><span>水</span>' +
 '<span>木</span><span>金</span><span>土</span></div>' +
@@ -350,6 +379,10 @@ function adminCss_() {
     '.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 6px}' +
     '.bar button{min-width:56px}.bar strong{font-size:1.15rem}' +
     '.note{font-size:.82rem;color:#706965;margin:6px 0 0}' +
+    '.freshbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 0}' +
+    '.fresh{font-size:.78rem;color:#706965;margin:0;min-height:1.4em}' +
+    '.fresh.chk{color:#8a7f78}.fresh.err{color:#a8323f;font-weight:700}' +
+    '.freshbar button{flex:0 0 auto;min-height:40px;padding:6px 14px;font-size:.8rem}' +
     '.lbl{font-size:.85rem;color:#706965;margin:18px 0 6px;font-weight:700}' +
     '.msg{min-height:1.6em;font-size:.9rem;margin:14px 0 0}' +
     '.msg.err{color:#a8323f}.msg.ok{color:#2f6b46}' +
@@ -397,28 +430,96 @@ function adminCss_() {
     '.hidden-note{font-size:.78rem;color:#a08c7d;margin-top:4px}';
 }
 
+/**
+ * 画面のふるまい。**待たせないことと、古いものを最新の顔で見せないことの両立。**
+ *
+ * 1. 月を覚える（`cache`）。←→ を押した瞬間は覚えた分を出し、**必ず裏で取り直す。**
+ *    以前は押すたびに往復が終わるまで真っ白で待たされていた。
+ * 2. 覚えた分を出しているあいだも、**いつ時点の表示かを画面に出す**（`#fresh`）。
+ *    黙って古い空き状況を見せると、埋まった枠を空きだと思って操作する。
+ * 3. **戻ってきたら必ず取り直す**（タブ復帰・フォーカス・60秒ごと）。
+ *    予約は施主が見ていないあいだに入る。開きっぱなしの画面が一番危ない。
+ * 4. 変更したら、返ってきた一覧で覚え直し、**それ以外の月は捨てる。**
+ *    月をまたいで枠を足したとき、返ってこなかった月が古いまま残る。
+ *
+ * 覚えた分に対して操作しても壊れない。更新は version を照合するので、
+ * ずれていればサーバが `stale` を返す（そこで読み直す）。
+ */
 function adminJs_(url) {
   return "(()=>{const API=" + JSON.stringify(url) + ";" + [
     "const $=i=>document.getElementById(i);let KEY='',view=new Date(),slots=[],busy=false;",
     "const wd=['日','月','火','水','木','金','土'];",
     "const days=new Set();const times=new Set(['10:00','13:00']);",
     "const PRESET=['09:00','10:00','11:00','13:00','14:00','15:00','16:00'];",
+    "const cache={},inflight={};let checking=0,lastCheck=0,drawn='',mutating=0;",
     "function ym(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}",
     "function iso(d){return ym(d)+'-'+String(d.getDate()).padStart(2,'0')}",
-    "function say(el,t,cls){el.textContent=t;el.className='msg'+(cls?' '+cls:'')}",
+    "function say(el,t,cls){el.textContent=t;el.className=(el.id==='fresh'?'fresh':'msg')+(cls?' '+cls:'')}",
     "async function call(action,extra){",
     "  const body=new URLSearchParams(Object.assign({action:action,key:KEY},extra||{}));",
     "  const r=await fetch(API,{method:'POST',body:body});const d=await r.json();",
     "  if(!d.ok)throw new Error(d.error||'unknown');return d}",
-    // --- 入口 ---
+    /* --- いつ時点の表示か --- */
+    "function stamp(){const el=$('fresh'),c=cache[ym(view)];",
+    "  if(checking>0){say(el,'空き状況を確認しています…','chk');return}",
+    "  if(!c){say(el,'');return}",
+    "  if(c.error){say(el,c.readAt+' 時点の表示です。最新か確認できていません','err');return}",
+    "  say(el,c.readAt+' 時点')}",
+    /* --- 取得。同じ月への往復は1本にまとめる --- */
+    "function fetchMonth(m){",
+    "  if(inflight[m])return inflight[m];",
+    "  checking++;stamp();",
+    "  const done=()=>{delete inflight[m];checking--;stamp()};",
+    "  inflight[m]=call('adminList',{month:m}).then(d=>{",
+    "      cache[m]={month:m,slots:d.slots,publishAt:d.publishAt,readAt:d.readAt,error:false};",
+    "      done();return cache[m]},",
+    "    e=>{if(cache[m])cache[m].error=true;done();throw e});",
+    "  return inflight[m]}",
+    /* --- 描き替え。中身が同じなら触らない（押そうとしたボタンが動かないように） --- */
+    "function apply(c){slots=c.slots||[];",
+    "  const sig=c.month+'|'+c.publishAt+'|'+JSON.stringify(slots);",
+    "  if(sig===drawn){stamp();return}",
+    "  drawn=sig;",
+    "  $('publishNote').textContent=c.publishAt?('「自動」の枠は '+c.publishAt+' にサイトへ出ます。'):'';",
+    "  drawCal();drawPicked();render();refreshAdd();stamp()}",
+    /* --- 月を出す。覚えていれば即座に出し、裏で必ず取り直す --- */
+    "async function show(quiet){",
+    "  const m=ym(view);",
+    "  if(cache[m])apply(cache[m]);",
+    "  else{slots=[];drawn='';$('label').textContent=view.getFullYear()+'年 '+(view.getMonth()+1)+'月';",
+    "       $('days').replaceChildren();$('list').replaceChildren();drawPicked();refreshAdd()}",
+    "  stamp();",
+    "  try{const c=await fetchMonth(m);if(ym(view)===m)apply(c)}",
+    "  catch(e){if(!quiet)say($('msg'),'読み込めません：'+e.message,'err');stamp()}",
+    "  finally{lastCheck=Date.now();prefetch()}}",
+    // **先読みは「次の月」だけ。** この画面の仕事はほとんど翌月分の入力で、
+    // 前の月へ戻るのは稀。両隣を取ると、開くだけで往復が3回になる
+    "function prefetch(){const d=new Date(view.getFullYear(),view.getMonth()+1,1),m=ym(d);",
+    "  if(!cache[m]&&!inflight[m])fetchMonth(m).catch(()=>{})}",
+    /* --- 変更のあとの覚え直し --- */
+    "function absorb(list){const m=list.month||ym(view);",
+    "  cache[m]={month:m,slots:list.slots,publishAt:list.publishAt,readAt:list.readAt,error:false};",
+    "  Object.keys(cache).forEach(k=>{if(k!==m)delete cache[k]});lastCheck=Date.now();",
+    "  if(ym(view)===m)apply(cache[m]);else show(true)}",
+    /* --- 目を離した隙に入った予約を必ず拾う --- */
+    "function revalidate(force){",
+    "  if(!KEY||document.hidden||mutating)return;",
+    "  if(!force&&Date.now()-lastCheck<20000)return;",
+    "  lastCheck=Date.now();const m=ym(view);",
+    "  fetchMonth(m).then(c=>{if(ym(view)===m)apply(c)}).catch(()=>{})}",
+    "document.addEventListener('visibilitychange',()=>{if(!document.hidden)revalidate(true)});",
+    "window.addEventListener('focus',()=>revalidate(false));",
+    "setInterval(()=>revalidate(false),60000);",
+    "$('reload').addEventListener('click',()=>revalidate(true));",
+    /* --- 入口 --- */
     "$('enter').addEventListener('click',async()=>{",
     "  KEY=$('key').value.trim();if(!KEY)return;say($('gateMsg'),'確認中…');",
-    "  try{const d=await call('adminList',{month:ym(view)});",
+    "  try{const c=await fetchMonth(ym(view));",
     "    $('gate').hidden=true;$('app').hidden=false;drawChips();",
-    "    apply(d);refreshAdd()}",                       // **鍵の確認で取った一覧をそのまま使う**
+    "    apply(c);refreshAdd();lastCheck=Date.now();prefetch()}",
     "  catch(e){KEY='';say($('gateMsg'),e.message==='unauthorized'?'管理キーが違います':('つながりません：'+e.message),'err')}});",
     "$('key').addEventListener('keydown',e=>{if(e.key==='Enter')$('enter').click()});",
-    // --- 時間帯のチップ ---
+    /* --- 時間帯のチップ --- */
     "function drawChips(){",
     "  const box=$('chips');box.replaceChildren();",
     "  const all=PRESET.slice();times.forEach(t=>{if(all.indexOf(t)===-1)all.push(t)});",
@@ -428,7 +529,7 @@ function adminJs_(url) {
     "    box.append(b)})}",
     "$('addChip').addEventListener('click',()=>{",
     "  const v=$('customTime').value;if(!v)return;times.add(v.slice(0,5));drawChips();refreshAdd()});",
-    // --- カレンダー ---
+    /* --- カレンダー --- */
     "function byDate(){const m={};slots.forEach(s=>{(m[s.date]=m[s.date]||[]).push(s)});return m}",
     "function drawCal(){",
     "  $('label').textContent=view.getFullYear()+'年 '+(view.getMonth()+1)+'月';",
@@ -443,14 +544,15 @@ function adminJs_(url) {
     "    const booked=here.some(s=>s.state==='仮予約'||s.state==='確定');",
     "    const past=d<today;",
     "    b.className=(here.length?'has ':'')+(booked?'bk ':'')+(past?'past':'');",
-    "    b.disabled=past;",                                   // 過ぎた日に枠は作れない
+    "    b.disabled=past;",
     "    b.setAttribute('aria-pressed',days.has(key)?'true':'false');",
     "    b.setAttribute('aria-label',(m+1)+'月'+n+'日('+wd[d.getDay()]+')'+",
     "      (here.length?'　枠'+here.length+'件':'　枠なし')+(booked?'　予約あり':''));",
     "    const num=document.createElement('span');num.className='n';num.textContent=n;",
     "    const dot=document.createElement('span');dot.className='dot';",
     "    b.append(num,dot);",
-    "    b.addEventListener('click',()=>{days.has(key)?days.delete(key):days.add(key);drawCal();drawPicked();refreshAdd()});",
+    "    b.addEventListener('click',()=>{days.has(key)?days.delete(key):days.add(key);",
+    "      drawCal();drawPicked();refreshAdd()});",
     "    box.append(b)}}",
     "function drawPicked(){",
     "  const box=$('picked');box.replaceChildren();",
@@ -466,29 +568,22 @@ function adminJs_(url) {
     "  const n=days.size*times.size,b=$('add');b.disabled=!n||busy;",
     "  b.textContent=n?('選んだ'+days.size+'日に'+times.size+'つの時間帯を追加（計'+n+'件）')",
     "                 :'日付と時間を選んでください'}",
-    "$('prevM').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);load()});",
-    "$('nextM').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);load()});",
-    // --- 読み込み ---
-    "function apply(d){slots=d.slots;",
-    "  $('publishNote').textContent='「自動」の枠は '+d.publishAt+' にサイトへ出ます。';",
-    "  drawCal();drawPicked();render()}",
-    "async function load(){",
-    "  if(busy)return;busy=true;refreshAdd();",
-    "  try{apply(await call('adminList',{month:ym(view)}))}",
-    "  catch(e){say($('msg'),'読み込めません：'+e.message,'err')}",
-    "  finally{busy=false;refreshAdd()}}",
-    // --- まとめて追加 ---
+    /* **月移動は待たせない。** 覚えた分をすぐ出して、裏で取り直す */
+    "$('prevM').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);show()});",
+    "$('nextM').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);show()});",
+    /* --- まとめて追加 --- */
     "$('add').addEventListener('click',async()=>{",
-    "  if(!days.size||!times.size)return;",
+    "  if(!days.size||!times.size||busy)return;",
     "  const want=[];[...days].sort().forEach(d=>[...times].sort().forEach(t=>want.push({date:d,time:t})));",
-    "  busy=true;refreshAdd();say($('msg'),'追加しています…');",
+    "  busy=true;mutating++;refreshAdd();say($('msg'),'追加しています…');",
     "  try{const d=await call('adminAdd',{slots:JSON.stringify(want),publish:$('pub').value,month:ym(view)});",
     "    say($('msg'),d.added.length+'件を追加しました'+",
     "      (d.skipped.length?'（'+d.skipped.length+'件は既にあるので飛ばしました）':''),'ok');",
-    "    days.clear();busy=false;",
-    "    if(d.list)apply(d.list);else await load();refreshAdd()}",
-    "  catch(e){busy=false;refreshAdd();say($('msg'),'追加できませんでした：'+e.message,'err')}});",
-    // --- 一覧 ---
+    "    days.clear();busy=false;mutating--;drawn='';",
+    "    if(d.list)absorb(d.list);else{Object.keys(cache).forEach(k=>delete cache[k]);await show()}",
+    "    refreshAdd()}",
+    "  catch(e){busy=false;mutating--;refreshAdd();say($('msg'),'追加できませんでした：'+e.message,'err')}});",
+    /* --- 一覧 --- */
     "function render(){",
     "  const box=$('list');box.replaceChildren();",
     "  if(!slots.length){const p=document.createElement('p');p.className='note';",
@@ -539,17 +634,17 @@ function adminJs_(url) {
     "    say($('msg'),m[e.message]||('送れませんでした：'+e.message),'err')}",
     "  finally{btn.disabled=false}});",
     "async function run(btn,action,extra){",
-    "  btn.disabled=true;say($('msg'),'処理中…');",
+    "  btn.disabled=true;mutating++;say($('msg'),'処理中…');",
     "  try{const d=await call(action,Object.assign({month:ym(view)},extra));",
-    "    say($('msg'),'変更しました','ok');",
-    "    if(d.list)apply(d.list);else await load()}",
-    "  catch(e){btn.disabled=false;",
+    "    say($('msg'),'変更しました','ok');mutating--;drawn='';",
+    "    if(d.list)absorb(d.list);else{Object.keys(cache).forEach(k=>delete cache[k]);await show()}}",
+    "  catch(e){btn.disabled=false;mutating--;",
     "    const m={stale:'ほかで変更されています。読み直します',",
     "      has_booking:'予約が入っているので変えられません（先に取り消してください）',",
     "      has_history:'予約の履歴があるので消せません。「受付を止める」を使ってください',",
     "      no_booking:'この枠に予約はありません',busy:'混み合っています。少し待ってください'};",
     "    say($('msg'),m[e.message]||('できませんでした：'+e.message),'err');",
-    "    if(e.message==='stale')load()}}",
+    "    if(e.message==='stale'){delete cache[ym(view)];drawn='';show(true)}}}",
     "})();"
   ].join("");
 }

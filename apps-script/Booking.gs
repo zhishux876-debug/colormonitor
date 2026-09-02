@@ -421,6 +421,59 @@ function readSlots_B() {
   }).filter(o => o['日付'] && o['時刻']);
 }
 
+/**
+ * 枠シートを**1回の読み取りで丸ごと**持ち帰る。
+ *
+ * これまでは1つの操作のあいだに `readSlots_B` / `findSlot_` / `headerIndex_` が
+ * それぞれ別々にシートを読んでいた。管理画面の「取消」は**シートを4回読んでいた。**
+ * スプレッドシートへの往復は1回ごとに体感できる長さがあるので、
+ * 読むのは操作の入口で1回だけにして、あとはこの表を回す。
+ *
+ * **溜め込まない。** 返すのはその場のスナップショットで、次の操作では読み直す。
+ * グローバルに持つと、テストのように同じ文脈で何度も呼ぶ場面や、
+ * シートを直接触る処理と食い違う。**引数で渡す。**
+ *
+ * 書き込み（`writeRow_`）は持ち帰った行をその場で書き戻すので、
+ * **同じ操作の中なら読み直さなくても最新になる。**
+ */
+function slotTable_() {
+  const sheet = bookingSheet_();
+  const lastRow = sheet.getLastRow();
+  const width = Math.max(sheet.getLastColumn(), SLOT_HEADERS.length);
+  const all = lastRow < 1 ? [] : sheet.getRange(1, 1, lastRow, width).getValues();
+  const idx = {};
+  (all[0] || []).forEach((h, i) => { const name = String(h).trim(); if (name) idx[name] = i; });
+  return { sheet: sheet, idx: idx, width: width, rows: all.slice(1) };
+}
+
+/** 表の1行を、ヘッダー名で引ける形にする。 */
+function rowObject_(t, raw) {
+  const o = {};
+  Object.keys(t.idx).forEach(h => { o[h] = raw[t.idx[h]]; });
+  return o;
+}
+
+/**
+ * 表から枠を探す。**`findSlot_` と同じ形を返す**ので `writeRow_` にそのまま渡せる。
+ * `slot` は呼ぶたびに行から作り直すので、書き込んだ直後に呼べば新しい version が入る。
+ */
+function findInTable_(t, slotId) {
+  const col = t.idx['枠ID'];
+  if (col === undefined) return null;
+  for (let i = 0; i < t.rows.length; i++) {
+    if (String(t.rows[i][col]) === String(slotId)) {
+      return { sheet: t.sheet, idx: t.idx, row: i + 2,
+               slot: rowObject_(t, t.rows[i]), raw: t.rows[i] };
+    }
+  }
+  return null;
+}
+
+/** 表の中身を枠の一覧にする。**`readSlots_B()` と同じ形。** */
+function tableSlots_(t) {
+  return t.rows.map(r => rowObject_(t, r)).filter(o => o['日付'] && o['時刻']);
+}
+
 function findSlot_(slotId) { return findBy_(o => String(o['枠ID']) === slotId); }
 function findByToken_(token) { return findBy_(o => o['承認トークン'] && String(o['承認トークン']) === token); }
 function findByIdempotency_(key) {
@@ -463,6 +516,9 @@ function writeRow_(found, patch, idemKey) {
   if (idx['version'] !== undefined) values[idx['version']] = Number(slot['version'] || 0) + 1;
   if (idx['更新日時'] !== undefined) values[idx['更新日時']] = new Date();
   sheet.getRange(row, 1, 1, width).setValues([values]);
+  // **持ち帰った行をその場で最新にする。** 呼び出し元が同じ操作の中で
+  // もう一度この枠を見るとき（取消 → 受付なし、変更 → 一覧の返却）に読み直さずに済む
+  if (found.raw) for (let i = 0; i < width; i++) found.raw[i] = values[i];
   if (idemKey) {
     // 冪等キー → 枠ID。TTL より長く残す（掃除は sweepIdempotency_）
     PropertiesService.getScriptProperties().setProperty('idem_' + idemKey, String(slot['枠ID']));

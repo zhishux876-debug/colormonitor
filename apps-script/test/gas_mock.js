@@ -30,6 +30,11 @@ const Utilities = {
   }
 };
 
+// **シートへの往復を数える。** 管理画面の重さはここの回数がそのまま出るので、
+// 「速くしました」を主張ではなくテストで縛れるようにする
+const _stats = { reads: 0, writes: 0 };
+function _resetStats() { _stats.reads = 0; _stats.writes = 0; }
+
 class MockSheet {
   constructor(name) { this.name = name; this.cells = []; }
   _ensure(r, c) {
@@ -53,6 +58,7 @@ class MockSheet {
     const self = this;
     return {
       getValues() {
+        _stats.reads++;
         const out = [];
         for (let i = 0; i < nr; i++) {
           const row = [];
@@ -62,6 +68,7 @@ class MockSheet {
         return out;
       },
       setValues(vals) {
+        _stats.writes++;
         for (let i = 0; i < vals.length; i++)
           for (let j = 0; j < vals[i].length; j++) self.cells[r - 1 + i][c - 1 + j] = vals[i][j];
         return this;
@@ -158,5 +165,5 @@ const ScriptApp = {
 module.exports = {
   Utilities, SpreadsheetApp, PropertiesService, LockService, MailApp,
   ContentService, HtmlService, ScriptApp,
-  _book, _props, _mails,
+  _book, _props, _mails, _stats, _resetStats,
 };

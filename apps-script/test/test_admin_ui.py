@@ -102,6 +102,9 @@ with tempfile.TemporaryDirectory() as tmp:
         check("鍵を入れると本体が出る", page.is_visible("#app") and not page.is_visible("#gate"))
         check("公開日の案内が出る", "サイトへ出ます" in page.inner_text("#publishNote"),
               page.inner_text("#publishNote"))
+        # **開いた直後に次の月を取っておく。** この画面の仕事はほとんど翌月分の入力で、
+        # 「→」を押した瞬間に出したい。先読みは描画を待たせない（裏で走る）
+        check("**開いた時点で次の月を先読みする**", calls.count("action=adminList") == 2, calls)
 
         print("\n=== カレンダー ===")
         cells = page.eval_on_selector_all("#days button", "e=>e.length")
@@ -169,8 +172,11 @@ with tempfile.TemporaryDirectory() as tmp:
         # 「変更 → 読み直し」の2往復をやめ、変更の応答に一覧を載せている
         check("**追加のあとに読み直さない（1往復）**",
               calls[-1] == "action=adminAdd", calls)
-        check("**開くときも1往復（鍵の確認で取った一覧を使う）**",
-              calls.count("action=adminList") == 1, calls)
+        # 開くとき: 表示する月で1回（鍵の確認で取った一覧をそのまま使う）＋
+        # **次の月の先読みで1回。** 先読みは描画を待たせない（裏で走る）。
+        # この画面の仕事はほとんど翌月分の入力なので、「→」を押した瞬間に出るようにする
+        check("**開くときは2往復まで（表示1 ＋ 次の月の先読み1）**",
+              calls.count("action=adminList") <= 2, calls)
         check("追加後は選択が消える",
               "日付を選んでください" in page.inner_text("#picked"), page.inner_text("#picked"))
 
@@ -181,8 +187,72 @@ with tempfile.TemporaryDirectory() as tmp:
         check("確定の枠には取消ボタン", "予約を取り消す" in txt)
         check("空きの枠には受付停止ボタン", "受付を止める" in txt)
 
+        errs_online = list(errs)   # ここから先はわざと通信を切る
+
+        print("\n=== 速さ（月の移動で待たせない） ===")
+        # **押した瞬間に出ること。** 以前は往復が終わるまで真っ白だった。
+        # 次の月は先読みしてあるので、応答を止めても中身が出ていなければならない
+        slow = {"blocked": True}
+
+        def slow_handler(route, request):
+            body = request.post_data or ""
+            calls.append(body.split("&")[0])
+            if slow["blocked"]:
+                # 応答を返さない＝ネットワークが遅い状態。ここで画面が空になったら負け
+                route.abort()
+                return
+            handler(route, request)
+
+        page.unroute(API)
+        page.route(API, slow_handler)
+        # まず通信ありで次の月を一度見る（覚えさせる）。変更のあとは他の月を捨てるので、
+        # ここで温め直すのが実際の流れに近い
+        slow["blocked"] = False
+        page.click("#nextM")
+        page.wait_for_timeout(400)
+        page.click("#prevM")
+        page.wait_for_timeout(400)
+
+        slow["blocked"] = True
+        before = page.inner_text("#label")
+        page.click("#nextM")
+        page.wait_for_timeout(120)
+        check("次の月へ即座に切り替わる", page.inner_text("#label") != before,
+              (before, page.inner_text("#label")))
+        check("**一度見た月は、通信を止めても押した瞬間に中身が出る**",
+              page.eval_on_selector_all("#days button", "e=>e.length") >= 28,
+              page.eval_on_selector_all("#days button", "e=>e.length"))
+
+        print("\n=== 鮮度（古いものを最新の顔で見せない） ===")
+        page.click("#prevM")
+        page.wait_for_timeout(400)
+        fresh = page.inner_text("#fresh")
+        check("いつ時点の表示かを出す", fresh.strip() != "", repr(fresh))
+        check("**取り直せなかったら、そう言う**",
+              "確認できていません" in fresh or "確認しています" in fresh, repr(fresh))
+
+        slow["blocked"] = False
+        n_before = calls.count("action=adminList")
+        page.click("#reload")
+        page.wait_for_timeout(500)
+        check("手で最新にできる", calls.count("action=adminList") > n_before,
+              (n_before, calls.count("action=adminList")))
+        check("取り直せたら時刻だけになる",
+              "確認できていません" not in page.inner_text("#fresh"), page.inner_text("#fresh"))
+
+        # **戻ってきたら必ず取り直す。** 予約は施主が見ていないあいだに入る
+        n_before = calls.count("action=adminList")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(500)
+        check("**タブに戻ったら取り直す**", calls.count("action=adminList") > n_before,
+              (n_before, calls.count("action=adminList")))
+
         print("\n=== 他 ===")
-        check("コンソールエラーなし", not errs, errs)
+        check("コンソールエラーなし", not errs_online, errs_online)
+        # 通信を切ったあとの net::ERR_FAILED は仕込んだもの。
+        # **それ以外が出ていたら、通信断で JS が落ちている**
+        left = [e for e in errs if e not in errs_online and "Failed to load resource" not in e]
+        check("**通信を切っても JS は落ちない**", not left, left)
         w = page.evaluate("document.documentElement.scrollWidth")
         check("横スクロールしない（390px）", w <= 390, w)
         page.screenshot(path=str(HERE / "_admin-ui.png"), full_page=True)
